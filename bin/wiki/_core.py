@@ -143,9 +143,11 @@ def link_destination(raw_destination: str) -> str:
         return destination[1 : destination.index(">")]
     return destination.split(maxsplit=1)[0]
 
-def iter_link_destinations(path: Path) -> list[tuple[int, str]]:
+def iter_link_destinations(path: Path, *, okf: bool = False) -> list[tuple[int, str]]:
+    return link_destinations_in_text(path.read_text(encoding="utf-8"), okf=okf)
+
+def link_destinations_in_text(text: str, *, okf: bool = False) -> list[tuple[int, str]]:
     destinations: list[tuple[int, str]] = []
-    text = path.read_text(encoding="utf-8")
     # Definitions retain quoted titles and inline code in file names; usages
     # exclude inline code. Both passes retain the original source line numbers.
     definition_lines = without_code_lines(text, preserve_inline=True)
@@ -153,7 +155,8 @@ def iter_link_destinations(path: Path) -> list[tuple[int, str]]:
     excluded: set[int] = set()
     for line_number, line in enumerate(definition_lines, start=1):
         match = REFERENCE_DEFINITION_RE.match(line)
-        if match:
+        # In OKF mode [^id] is a footnote (SPEC 5.1), not a reference link.
+        if match and not (okf and match.group(1).startswith("^")):
             label = normalized_reference_label(match.group(1))
             definitions.setdefault(label, link_destination(match.group(2)))
             excluded.add(line_number)
@@ -176,12 +179,15 @@ def normalized_reference_label(label: str) -> str:
     label = re.sub(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])", r"\1", label)
     return " ".join(label.casefold().split())
 
-def resolve_link(root: Path, source: Path, line: int, destination: str) -> LinkReference:
+def resolve_link(root: Path, source: Path, line: int, destination: str,
+                 *, okf: bool = False) -> LinkReference:
     if not destination or destination.startswith("#"):
         return LinkReference(source, line, destination, None, None)
 
+    # OKF resolves a leading "/" from the bundle root (SPEC 6).
+    root_relative = okf and destination.startswith("/") and not destination.startswith("//")
     if (
-        destination.startswith("/")
+        (destination.startswith("/") and not root_relative)
         or WINDOWS_ABSOLUTE_RE.match(destination)
     ):
         finding = Finding(
@@ -212,7 +218,7 @@ def resolve_link(root: Path, source: Path, line: int, destination: str) -> LinkR
     if not target_text:
         return LinkReference(source, line, destination, None, None)
 
-    candidate = source.parent / target_text
+    candidate = root / target_text.lstrip("/") if root_relative else source.parent / target_text
     resolved_root = root.resolve()
     resolved_target = candidate.resolve(strict=False)
     if not is_within(resolved_target, resolved_root):
