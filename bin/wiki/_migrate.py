@@ -222,7 +222,7 @@ class Planner:
                 if 'knowledge/index.md' not in line or (self.root / 'knowledge/index.md').is_file()]
         body = [line for line in body if 'raw/README.md' not in line or (self.root / 'raw/README.md').is_file()]
         lines = ['---', f'okf_version: "{OKF_VERSION}"', '---', *body]
-        self.change(self.root / 'index.md', 'create', [f'создать с okf_version: "{OKF_VERSION}"'],
+        self.change(self.root / 'index.md', 'create', [f'okf_version: "{OKF_VERSION}"'],
                     '\n'.join(lines) + '\n', 0o644)
 
     def root_index(self, path: Path, text: Text, mode: int) -> None:
