@@ -59,6 +59,16 @@ class SkillRulesTest(unittest.TestCase):
         self.assertIn('status: deprecated', self.skills['wiki-update'])
         self.assertIn('superseded_by', self.skills['wiki-update'])
 
+    def test_contract_shows_source_id_for_footnotes(self):
+        self.assertIn('  - id: ', self.contract)
+        self.assertIn('    resource: /raw/YYYY-MM-DD-slug/README.md', self.contract)
+
+    def test_stale_after_of_replaced_claim(self):
+        self.assertIn('новый срок не придумывай', self.contract)
+
+    def test_log_entry_placement(self):
+        self.assertIn('под вводным текстом', read(REFS / 'glossary.md'))
+
     def test_raw_envelope_okf_form(self):
         raw = read(REFS / 'raw.md')
         for text in ('type: Source', 'sources:', '- resource:', 'retrieved:', 'W_RAW_TYPE'):
