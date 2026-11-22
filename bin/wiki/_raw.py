@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from _core import WikiError, discover_repository, relative_path
-from _frontmatter import yaml_loader
+from _frontmatter import scan_okf_version, yaml_loader
 
 UNIT = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*')
 
@@ -25,6 +25,7 @@ def main():
     try:
         root = discover_repository(args.project)
         raw = root / 'raw'
+        okf = scan_okf_version(root) is not None
         if not raw.is_dir():
             raise WikiError('Нет каталога raw/')
         units = []
@@ -80,8 +81,18 @@ def main():
             except (ValueError, yaml.YAMLError) as error:
                 finding('E_RAW_YAML', path, str(error))
                 continue
-            if not isinstance(metadata.get('source'), str) or not metadata['source'].strip():
-                finding('E_RAW_SOURCE', path, 'Нужно непустое source: URL или описание происхождения')
+            if okf and 'sources' in metadata and 'source' not in metadata:
+                sources = metadata['sources']
+                entries = sources if isinstance(sources, list) else [sources]
+                if not any(isinstance(entry, dict) and isinstance(entry.get('resource'), str)
+                           and entry['resource'].strip() for entry in entries):
+                    finding('E_RAW_SOURCE', path, 'Нужен sources[].resource (или source): URL или описание '
+                                                  'происхождения')
+            elif not isinstance(metadata.get('source'), str) or not metadata['source'].strip():
+                finding('E_RAW_SOURCE', path, 'Нужно непустое source: URL или описание происхождения'
+                        + ('; в режиме OKF — sources[].resource' if okf else ''))
+            if okf and (not isinstance(metadata.get('type'), str) or not metadata['type'].strip()):
+                finding('W_RAW_TYPE', path, 'Нет type; для единицы raw в режиме OKF — type: Source', 'warning')
             retrieved = str(metadata.get('retrieved', ''))
             try:
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', retrieved):

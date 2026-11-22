@@ -15,6 +15,8 @@ from pathlib import Path
 
 from urllib.parse import unquote, urlsplit
 
+from _frontmatter import scan_okf_version, scan_scalar
+
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
 
 REFERENCE_DEFINITION_RE = re.compile(r"^ {0,3}\[((?:\\.|[^\]\\])+)\]:[ \t]*(.+)$")
@@ -252,23 +254,32 @@ def resolve_link(root: Path, source: Path, line: int, destination: str,
 
     return LinkReference(source, line, destination, resolved_target, None)
 
-def link_references(root: Path, files: list[Path] | None = None) -> list[LinkReference]:
+def link_references(root: Path, files: list[Path] | None = None, *, okf: bool = False) -> list[LinkReference]:
     references: list[LinkReference] = []
-    for source in files or markdown_files(root):
-        for line, destination in iter_link_destinations(source):
-            references.append(resolve_link(root, source, line, destination))
+    for source in files or markdown_files(root, okf=okf):
+        for line, destination in iter_link_destinations(source, okf=okf):
+            references.append(resolve_link(root, source, line, destination, okf=okf))
     return references
 
-def link_findings(root: Path) -> list[Finding]:
-    findings = unsafe_markdown_findings(root)
+def path_field_references(root: Path, files: list[Path]) -> list[LinkReference]:
+    """`superseded_by` as a graph edge (SPEC 6.4), read without PyYAML."""
+    references: list[LinkReference] = []
+    for source in files:
+        value = scan_scalar(source.read_text(encoding="utf-8"), "superseded_by")
+        if value:
+            references.append(resolve_link(root, source, 1, value, okf=True))
+    return references
+
+def link_findings(root: Path, *, okf: bool = False) -> list[Finding]:
+    findings = unsafe_markdown_findings(root, okf=okf)
     findings.extend(
         reference.finding
-        for reference in link_references(root)
+        for reference in link_references(root, okf=okf)
         if reference.finding is not None
     )
     return findings
 
-def affected_documents(root: Path, query: str) -> dict[Path, set[str]]:
+def affected_documents(root: Path, query: str, *, okf: bool = False) -> dict[Path, set[str]]:
     query_path = Path(query)
     candidate = query_path if query_path.is_absolute() else root / query_path
     path_mode = candidate.exists()
@@ -286,7 +297,7 @@ def affected_documents(root: Path, query: str) -> dict[Path, set[str]]:
         stem = target.stem.casefold()
 
     matches: dict[Path, set[str]] = {}
-    for source in markdown_files(root):
+    for source in markdown_files(root, okf=okf):
         if target is not None and source.resolve() == target:
             continue
         text = source.read_text(encoding="utf-8")
@@ -294,13 +305,17 @@ def affected_documents(root: Path, query: str) -> dict[Path, set[str]]:
         types: set[str] = set()
 
         if target is not None:
-            for reference in link_references(root, [source]):
+            for reference in link_references(root, [source], okf=okf):
                 if (
                     reference.finding is None
                     and reference.target is not None
                     and reference.target.resolve() == target
                 ):
                     types.add("прямая-ссылка")
+            if okf and any(reference.finding is None and reference.target is not None
+                           and reference.target.resolve() == target
+                           for reference in path_field_references(root, [source])):
+                types.add("замена")
             if relative_query and relative_query in folded:
                 types.add("путь")
             if basename and basename in folded:
@@ -333,8 +348,9 @@ def discover_repository(start: Path | None = None) -> Path:
     raise WikiError('Не найден knowledge/ в выбранном проекте; используйте --project PATH')
 
 
-def candidate_markdown_files(root: Path) -> list[Path]:
-    files = {root / name for name in ('README.md', 'AGENTS.md') if (root / name).is_file()}
+def candidate_markdown_files(root: Path, *, okf: bool = False) -> list[Path]:
+    names = ('README.md', 'AGENTS.md', 'index.md', 'log.md') if okf else ('README.md', 'AGENTS.md')
+    files = {root / name for name in names if (root / name).is_file()}
     for name in ('raw', 'knowledge'):
         directory = root / name
         if directory.is_dir():
@@ -342,19 +358,23 @@ def candidate_markdown_files(root: Path) -> list[Path]:
     return sorted(files)
 
 
-def markdown_files(root: Path) -> list[Path]:
-    return [path for path in candidate_markdown_files(root)
+def markdown_files(root: Path, *, okf: bool = False) -> list[Path]:
+    return [path for path in candidate_markdown_files(root, okf=okf)
             if path.is_file() and is_within(path.resolve(), root.resolve())]
 
 
-def unsafe_markdown_findings(root: Path) -> list[Finding]:
+def unsafe_markdown_findings(root: Path, *, okf: bool = False) -> list[Finding]:
     return [Finding('error', 'E_FILE_ESCAPE', path, 'Markdown symlink выходит за пределы проекта')
-            for path in candidate_markdown_files(root) if not is_within(path.resolve(), root.resolve())]
+            for path in candidate_markdown_files(root, okf=okf) if not is_within(path.resolve(), root.resolve())]
 
 
-def orphan_pages(root: Path) -> list[Path]:
-    pages = [p for p in markdown_files(root) if p.is_relative_to(root / 'knowledge')]
-    inbound = {ref.target for ref in link_references(root) if ref.finding is None
+def orphan_pages(root: Path, *, okf: bool = False) -> list[Path]:
+    files = markdown_files(root, okf=okf)
+    pages = [p for p in files if p.is_relative_to(root / 'knowledge')]
+    references = link_references(root, okf=okf)
+    if okf:
+        references += path_field_references(root, files)
+    inbound = {ref.target for ref in references if ref.finding is None
                and ref.target is not None and ref.target != ref.source.resolve()}
     supporting = {'index.md', 'SCHEMA.md', 'README.md', 'GLOSSARY.md', 'log.md'}
     return [p for p in pages if p.resolve() not in inbound
@@ -465,8 +485,8 @@ def glossary_findings(root: Path, path: Path) -> list[Finding]:
     return findings
 
 
-def lint_findings(root: Path) -> list[Finding]:
-    findings = link_findings(root)
+def lint_findings(root: Path, *, okf: bool = False) -> list[Finding]:
+    findings = link_findings(root, okf=okf)
     index = root / 'knowledge/index.md'
     if not index.is_file():
         findings.append(Finding('error', 'E_INDEX_MISSING', index, 'Нет входной страницы knowledge/index.md'))
@@ -476,7 +496,7 @@ def lint_findings(root: Path) -> list[Finding]:
             findings.append(Finding('warning', code, path, f'Нет обязательной страницы knowledge/{name}'))
         elif name == 'GLOSSARY.md':
             findings.extend(glossary_findings(root, path))
-    findings.extend(Finding('warning', 'W_ORPHAN', p, 'Нет входящих ссылок') for p in orphan_pages(root))
+    findings.extend(Finding('warning', 'W_ORPHAN', p, 'Нет входящих ссылок') for p in orphan_pages(root, okf=okf))
     return sorted(findings, key=lambda f: f.sort_key(root))
 
 
@@ -492,8 +512,10 @@ def main(command: str) -> int:
     args = parser.parse_args()
     try:
         root = discover_repository(args.project)
+        version = scan_okf_version(root)
+        okf = version is not None
         if command == 'lint':
-            findings = lint_findings(root)
+            findings = lint_findings(root, okf=okf)
             errors = sum(f.severity == 'error' for f in findings)
             result = {'findings': [dict(severity=f.severity, code=f.code, path=relative_path(f.path, root),
                                         line=f.line, message=f.message) for f in findings],
@@ -502,20 +524,27 @@ def main(command: str) -> int:
             lines.append(f'Итог: {errors} блокирующих ошибок, {len(findings) - errors} предупреждений.')
             code = 1 if errors else 0
         elif command == 'status':
-            files = markdown_files(root)
+            files = markdown_files(root, okf=okf)
             result = {'knowledge_pages': sum(p.is_relative_to(root / 'knowledge') for p in files),
                       'raw_pages': sum(p.is_relative_to(root / 'raw') for p in files),
-                      'link_errors': len(link_findings(root)), 'orphans': len(orphan_pages(root))}
+                      'link_errors': len(link_findings(root, okf=okf)),
+                      'orphans': len(orphan_pages(root, okf=okf))}
             lines = [f'{key}: {value}' for key, value in result.items()]
+            result['okf_version'] = version
+            if okf:
+                lines.append(f'okf_version: {version}')
+            else:
+                result['okf_migration'] = 'bin/wiki/migrate'
+                lines.append('okf: выключен; миграция доступна: bin/wiki/migrate (без флагов — только план)')
             code = 0
         elif command == 'find-orphans':
-            result = {'orphans': [relative_path(p, root) for p in orphan_pages(root)]}
+            result = {'orphans': [relative_path(p, root) for p in orphan_pages(root, okf=okf)]}
             lines = ['Страницы-сироты: ' + str(len(result['orphans'])), *result['orphans']]
             code = 0
         else:
             if not args.query.strip():
                 raise WikiError('Нужен непустой путь или текст')
-            matches = affected_documents(root, args.query)
+            matches = affected_documents(root, args.query, okf=okf)
             result = {'matches': {relative_path(p, root): sorted(kinds) for p, kinds in matches.items()}}
             lines = [f'[{", ".join(kinds)}] {path}' for path, kinds in result['matches'].items()]
             code = 0
