@@ -39,6 +39,24 @@ def require_yaml(command: str) -> None:
         raise WikiError(f'{command} требует PyYAML; установите bin/wiki/requirements.txt') from error
 
 
+def undecodable_markdown(root: Path) -> str | None:
+    """First `.md` the upstream scripts would read that is not UTF-8."""
+    resolved = root.resolve()
+    for path in sorted(root.rglob('*.md')):
+        relative = path.relative_to(root)
+        if any(part.startswith('.') for part in relative.parts) or not path.is_file():
+            continue
+        if not path.resolve().is_relative_to(resolved):
+            continue
+        try:
+            path.read_bytes().decode('utf-8')
+        except UnicodeError:
+            return relative.as_posix()
+        except OSError:
+            continue
+    return None
+
+
 def run_upstream(name: str, root: Path, args: list[str]) -> dict:
     """Run an upstream script in its own process and return its JSON report."""
     # No -I: it would hide PyYAML installed with `pip install --user`.
@@ -51,6 +69,12 @@ def run_upstream(name: str, root: Path, args: list[str]) -> dict:
     try:
         report = json.loads(result.stdout)
     except ValueError as error:
+        bad = undecodable_markdown(root) if 'UnicodeDecodeError' in result.stderr else None
+        if bad:
+            where = 'внутри wiki' if in_scope(bad) else 'вне raw/ и knowledge/'
+            raise WikiError(f'{name} падает на файле не в UTF-8: {bad} ({where}). Скрипт апстрима читает '
+                            'все .md под корнем; перекодируйте файл в UTF-8, переименуйте его '
+                            'или перенесите в каталог, имя которого начинается с точки') from error
         raise WikiError(f'{name} не вернул JSON: {detail}') from error
     if not isinstance(report, dict):
         raise WikiError(f'{name} вернул неожиданный ответ')

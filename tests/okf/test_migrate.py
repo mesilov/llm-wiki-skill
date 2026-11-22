@@ -241,6 +241,36 @@ class MigrateTest(CorpusTestCase):
         self.assertEqual(self.migrate()['steps'], [])
         self.assertEqual(snapshot(self.root), before)
 
+    def test_unicode_separators_and_mixed_newlines_preserved(self):
+        original = '# Sep\n\nAAA\u2028BBB form\x0cfeed nel\x85x.\r\nLF line\n'
+        self.write('knowledge/sep.md', original)
+        self.migrate()
+        self.assertEqual((self.root / 'knowledge/sep.md').read_bytes().decode('utf-8'),
+                         '---\ntitle: "Sep"\ntype: Page\n---\n' + original)
+
+    def test_edit_between_plan_and_apply_is_refused(self):
+        import sys
+        from tests.okf.support import BIN
+        sys.path.insert(0, str(BIN))
+        import _migrate
+        plan = _migrate.plan_migration(self.root)
+        self.write('knowledge/topic.md', '# Тема\n\nПравка человека.\n')
+        with self.assertRaises(ValueError):
+            _migrate.apply_migration(self.root, plan)
+        self.assertEqual(self.read('knowledge/topic.md'), '# Тема\n\nПравка человека.\n')
+        self.assertFalse((self.root / BACKUPS).exists())
+
+    def test_nonstandard_frontmatter_layout_is_blocker(self):
+        for name, front in (('indented', '---\n  title: X\n---\n'), ('flow', '---\n{title: X}\n---\n')):
+            with self.subTest(name=name):
+                path = f'knowledge/{name}.md'
+                self.write(path, front + '# X\n')
+                before = snapshot(self.root)
+                data = self.migrate(code=1)
+                self.assertIn(('M_FRONTMATTER_LAYOUT', path), {(b['code'], b['path']) for b in data['blockers']})
+                self.assertEqual(snapshot(self.root), before)
+                (self.root / path).unlink()
+
     def test_json_plan_shape(self):
         data = self.plan()
         for key in ('okf_version', 'steps', 'blockers', 'notes', 'written', 'backup', 'phase2_pages'):

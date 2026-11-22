@@ -65,6 +65,7 @@ class Plan:
     blockers: list[Blocker] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     contents: dict[str, tuple[bytes, int]] = field(default_factory=dict)
+    originals: dict[str, tuple[bytes, int] | None] = field(default_factory=dict)
 
 
 def migration_hint(root: Path) -> str | None:
@@ -76,20 +77,38 @@ def migration_hint(root: Path) -> str | None:
 
 
 class Text:
-    """A file split into lines with its BOM and newline style kept."""
+    """A file split on \\n only. Each line keeps its own \\r, so mixed line
+    endings and characters such as U+2028 or form feed stay as they are."""
 
     def __init__(self, raw: str):
         self.bom = raw.startswith(BOM)
         body = raw[1:] if self.bom else raw
-        self.newline = '\r\n' if '\r\n' in body else '\n'
-        self.final_newline = body.endswith(('\n', '\r'))
-        self.lines = body.splitlines()
+        self.lines = body.split('\n')
+        self.final_newline = body.endswith('\n')
+        if self.final_newline:
+            self.lines.pop()
+        self.cr = '\r' if self.lines and self.lines[0].endswith('\r') else ''
+
+    def new(self, line: str) -> str:
+        return line + self.cr
+
+    def front_end(self) -> int | None:
+        """Index of the closing --- line, or None without a frontmatter block."""
+        if not self.lines or bare(self.lines[0]) != '---':
+            return None
+        return next((i for i in range(1, len(self.lines)) if bare(self.lines[i]) == '---'), None)
 
     def render(self, lines: list[str]) -> str:
-        text = self.newline.join(lines)
-        if self.final_newline or lines != self.lines:
-            text += self.newline
+        text = '\n'.join(lines)
+        if self.final_newline:
+            text += '\n'
+        elif lines != self.lines:
+            text += self.cr + '\n'
         return (BOM if self.bom else '') + text
+
+
+def bare(line: str) -> str:
+    return line[:-1] if line.endswith('\r') else line
 
 
 def relative(root: Path, path: Path) -> str:
@@ -109,7 +128,7 @@ def scope_files(root: Path) -> list[Path]:
 
 
 def starts_with_frontmatter(lines: list[str]) -> bool:
-    return bool(lines) and lines[0] == '---'
+    return bool(lines) and bare(lines[0]) == '---'
 
 
 def fenced_flags(lines: list[str]) -> list[bool]:
@@ -140,7 +159,7 @@ def valid_date(value: str) -> bool:
 
 
 def page_title(lines: list[str], start: int) -> str | None:
-    visible = without_code_lines('\n'.join(lines[start:]), preserve_inline=True)
+    visible = without_code_lines('\n'.join(bare(line) for line in lines[start:]), preserve_inline=True)
     for line in visible:
         match = H1_RE.match(line)
         if match:
@@ -148,10 +167,12 @@ def page_title(lines: list[str], start: int) -> str | None:
     return None
 
 
-def front_insert(text: Text, front, additions: list[str]) -> list[str]:
-    if front.present:
-        return text.lines[:front.end] + additions + text.lines[front.end:]
-    return ['---', *additions, '---', *text.lines]
+def front_insert(text: Text, additions: list[str]) -> list[str]:
+    added = [text.new(line) for line in additions]
+    end = text.front_end()
+    if end is not None:
+        return text.lines[:end] + added + text.lines[end:]
+    return [text.new('---'), *added, text.new('---'), *text.lines]
 
 
 class Planner:
@@ -163,7 +184,19 @@ class Planner:
     def block(self, path: Path, line, code: str, message: str) -> None:
         self.plan.blockers.append(Blocker(relative(self.root, path), line, code, message))
 
-    def change(self, path: Path, action: str, changes: list[str], text: str, mode: int) -> None:
+    def change(self, path: Path, action: str, changes: list[str], text: str, mode: int,
+               expected: dict | None = None) -> None:
+        """Record a change; with `expected`, the edited frontmatter must parse to it."""
+        if expected is not None:
+            try:
+                actual = split_frontmatter(text).data
+            except FrontmatterError:
+                actual = None
+            if actual != expected:
+                self.block(path, 1, 'M_FRONTMATTER_LAYOUT',
+                           'frontmatter записан нестандартно (отступ, flow-стиль или особые символы); '
+                           'добавьте вручную: ' + '; '.join(changes))
+                return
         name = relative(self.root, path)
         self.plan.steps.append(Step(name, action, changes))
         self.plan.contents[name] = (text.encode('utf-8'), mode)
@@ -179,12 +212,14 @@ class Planner:
                 self.block(path, None, 'M_SYMLINK', 'symlink: мигратор не пишет и не читает через ссылки')
                 continue
             try:
-                raw = path.read_bytes().decode('utf-8')
+                data = path.read_bytes()
+                raw = data.decode('utf-8')
             except UnicodeError:
                 self.block(path, None, 'M_ENCODING', 'файл не в UTF-8; validate.py на нём падает')
                 continue
             text = Text(raw)
             mode = stat.S_IMODE(path.stat().st_mode)
+            self.plan.originals[name] = (data, mode)
             top = path.parent == self.root
             if path.name == 'index.md':
                 if top:
@@ -222,6 +257,7 @@ class Planner:
                 if 'knowledge/index.md' not in line or (self.root / 'knowledge/index.md').is_file()]
         body = [line for line in body if 'raw/README.md' not in line or (self.root / 'raw/README.md').is_file()]
         lines = ['---', f'okf_version: "{OKF_VERSION}"', '---', *body]
+        self.plan.originals['index.md'] = None
         self.change(self.root / 'index.md', 'create', [f'okf_version: "{OKF_VERSION}"'],
                     '\n'.join(lines) + '\n', 0o644)
 
@@ -234,24 +270,29 @@ class Planner:
         if front.present and 'okf_version' in front.data:
             self.plan.notes.append(f'{relative(self.root, path)}: пустой okf_version; заполните вручную')
             return
-        lines = front_insert(text, front, [f'okf_version: "{OKF_VERSION}"'])
-        self.change(path, 'modify', [f'добавить okf_version: "{OKF_VERSION}"'], text.render(lines), mode)
+        lines = front_insert(text, [f'okf_version: "{OKF_VERSION}"'])
+        self.change(path, 'modify', [f'добавить okf_version: "{OKF_VERSION}"'], text.render(lines), mode,
+                    expected={**front.data, 'okf_version': OKF_VERSION})
 
     def page(self, path: Path, text: Text, front, mode: int) -> None:
-        additions, changes = [], []
+        additions, changes, expected = [], [], dict(front.data)
         name = relative(self.root, path)
+        end = text.front_end()
         if 'title' not in front.data:
-            title = page_title(text.lines, front.end + 1 if front.present else 0)
+            title = page_title(text.lines, end + 1 if end is not None else 0)
             if title:
                 additions.append('title: ' + json.dumps(title, ensure_ascii=False))
                 changes.append(f'title из H1: {title}')
+                expected['title'] = title
         if 'type' not in front.data:
             additions.append('type: Page')
             changes.append('type: Page')
+            expected['type'] = 'Page'
         elif not isinstance(front.data['type'], str) or not front.data['type'].strip():
             self.plan.notes.append(f'{name}: пустой type не изменён; заполните его (meta-lint W_META_TYPE)')
         if additions:
-            self.change(path, 'modify', changes, text.render(front_insert(text, front, additions)), mode)
+            self.change(path, 'modify', changes, text.render(front_insert(text, additions)), mode,
+                        expected=expected)
 
     def raw_unit(self, path: Path, text: Text, front, mode: int) -> None:
         if not front.present:
@@ -260,25 +301,29 @@ class Planner:
         lines = list(text.lines)
         changes = []
         data = front.data
+        expected = dict(data)
+        end = text.front_end() or 0
         if 'source' in data and 'sources' not in data:
-            block = range(1, front.end)
-            index = next((i for i in block if re.match(r'^source:', lines[i])), None)
-            value = lines[index][len('source:'):].strip() if index is not None else ''
-            continuation = index is not None and index + 1 < front.end and lines[index + 1][:1] in (' ', '\t')
+            index = next((i for i in range(1, end) if re.match(r'^source:', lines[i])), None)
+            value = bare(lines[index])[len('source:'):].strip() if index is not None else ''
+            continuation = index is not None and index + 1 < end and lines[index + 1][:1] in (' ', '\t')
             if index is None or not value or value[0] in '|>' or continuation:
                 self.block(path, (index or 0) + 1, 'M_RAW_SOURCE',
                            'source не однострочный; перенесите его в sources[].resource вручную')
                 return
-            lines[index:index + 1] = ['sources:', f'  - resource: {value}']
+            lines[index:index + 1] = [text.new('sources:'), text.new(f'  - resource: {value}')]
             changes.append('source → sources[].resource')
+            expected.pop('source')
+            expected['sources'] = [{'resource': data['source']}]
         elif 'source' in data:
             self.plan.notes.append(f'{relative(self.root, path)}: есть и source, и sources; не изменено')
         if 'type' not in data:
-            end = front.end + (len(lines) - len(text.lines))
-            lines[end:end] = ['type: Source']
+            end += len(lines) - len(text.lines)
+            lines[end:end] = [text.new('type: Source')]
             changes.append('type: Source')
+            expected['type'] = 'Source'
         if changes:
-            self.change(path, 'modify', changes, text.render(lines), mode)
+            self.change(path, 'modify', changes, text.render(lines), mode, expected=expected)
 
     def log(self, path: Path, text: Text, mode: int, writable: bool) -> None:
         lines = text.lines
@@ -294,7 +339,7 @@ class Planner:
             heading = line[3:].strip()
             if DATE_RE.match(heading) and valid_date(heading):
                 continue
-            entry = ENTRY_RE.match(line)
+            entry = ENTRY_RE.match(bare(line))
             if fenced[number - 1]:
                 if number - 1 < first and writable:
                     continue  # A format example in the preamble is removed below.
@@ -308,7 +353,7 @@ class Planner:
         if blocked or not writable:
             return
         changes = []
-        preamble = self.log_preamble(lines[:first], changes, relative(self.root, path))
+        preamble = self.log_preamble(lines[:first], changes, relative(self.root, path), text)
         entries = []
         for i in range(first, len(lines)):
             if lines[i].startswith('## ') and not fenced[i]:
@@ -317,11 +362,12 @@ class Planner:
                 entries[-1].append(lines[i])
         moved = []
         for entry in entries:
-            match = ENTRY_RE.match(entry[0])
+            match = ENTRY_RE.match(bare(entry[0]))
             heading_date, title = match.group(1), match.group(2)
             if title:
                 body = entry[1:]
-                entry[:] = [f'## {heading_date}', '', f'**{title}**'] + ([''] if body and body[0].strip() else []) + body
+                entry[:] = ([text.new(f'## {heading_date}'), text.new(''), text.new(f'**{title}**')]
+                            + ([text.new('')] if body and body[0].strip() else []) + body)
                 moved.append(heading_date)
         if moved:
             changes.append('название записи перенесено в текст: ' + ', '.join(moved))
@@ -337,10 +383,10 @@ class Planner:
             body = list(entry)
             while body and not body[-1].strip():
                 body.pop()
-            result.extend([''] + body if result else body)
+            result.extend([text.new('')] + body if result else body)
         self.change(path, 'modify', changes, text.render(result), mode)
 
-    def log_preamble(self, lines: list[str], changes: list[str], name: str) -> list[str]:
+    def log_preamble(self, lines: list[str], changes: list[str], name: str, text: Text) -> list[str]:
         fenced = fenced_flags(lines)
         drop = set()
         i = 0
@@ -367,13 +413,13 @@ class Planner:
         if drop:
             changes.append('удалён пример формата записи')
         for start in range(len(result)):
-            if result[start:start + len(LEGACY_LOG_PREAMBLE)] == LEGACY_LOG_PREAMBLE:
-                result[start:start + len(LEGACY_LOG_PREAMBLE)] = NEW_LOG_PREAMBLE
+            if [bare(line) for line in result[start:start + len(LEGACY_LOG_PREAMBLE)]] == LEGACY_LOG_PREAMBLE:
+                result[start:start + len(LEGACY_LOG_PREAMBLE)] = [text.new(line) for line in NEW_LOG_PREAMBLE]
                 changes.append('вводный текст шаблона 0.2.0 заменён текстом 0.3.0')
                 break
         else:
             if any(line.strip() and not line.startswith('#') for line in result) and \
-                    not any(NEW_LOG_PREAMBLE[0] == line for line in result):
+                    not any(NEW_LOG_PREAMBLE[0] == bare(line) for line in result):
                 self.plan.notes.append(f'{name}: проверьте вводный текст журнала — новые даты теперь сверху')
         return result
 
@@ -395,6 +441,10 @@ def apply_migration(root: Path, plan: Plan) -> Path:
         check_destination(target, root)
         originals[name] = ((target.read_bytes(), stat.S_IMODE(target.stat().st_mode))
                            if target.exists() else None)
+        # The plan was computed from what the planner read; refuse a newer edit.
+        if originals[name] != plan.originals.get(name):
+            raise ValueError(f'Файл изменился после составления плана: {name}; '
+                             'запустите миграцию заново')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     backup = root / BACKUPS / f'migrate-{stamp}-{uuid4().hex[:8]}'
     check_destination(backup, root)

@@ -84,6 +84,11 @@ class OkfLintTest(CorpusTestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertNotIn('Traceback', result.stderr)
         self.assertIn('validate.py', result.stderr)
+        self.assertIn('docs/bad.md', result.stderr)
+        self.assertIn('вне raw/ и knowledge/', result.stderr)
+        scan = self.cli('okf-scan')
+        self.assertEqual(scan.returncode, 2)
+        self.assertIn('docs/bad.md', scan.stderr)
 
     def test_okf_tools_do_not_modify_files(self):
         okf_corpus(self.root)
