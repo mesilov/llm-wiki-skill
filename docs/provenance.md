@@ -21,7 +21,11 @@
 
 В этом наборе четыре навыка вместо восьми. Убраны PDLC, OpenSpec, forge doctor,
 профиль конфигурации, CLI-проверки решений и порядка глоссария, `lint --fix`.
-Raw использует минимальный envelope вместо формата OKF донора. Updater получил
+В 0.2.0 raw использовал минимальный envelope вместо формата OKF донора.
+В 0.3.0 это решение пересмотрено: в режиме OKF единица raw получает
+`type: Source` и `sources[].resource`, `retrieved` остаётся ключом расширения
+(раздел 8.3 [проекта](superpowers/specs/2026-11-22-okf-support-design.md)).
+Минимальная форма с `source` по-прежнему принимается. Updater получил
 безопасное неинтерактивное подтверждение `--yes` и защиту локальных удалений.
 
 SimpleEn-RU: `GregoryPletnev/SimpleEn-RU`, commit
@@ -37,3 +41,32 @@ SimpleEn-RU: `GregoryPletnev/SimpleEn-RU`, commit
 
 При реализации raw-lint использована [официальная документация PyYAML](https://pyyaml.org/wiki/PyYAMLDocumentation)
 о SafeLoader. Context7 в этой сессии был недоступен среди подключённых инструментов.
+
+## Open Knowledge Format
+
+Апстрим: `open-knowledge-format/open-knowledge-format`, commit
+`527e81aff55992be21507e97004286789126f88c` от 2026-11-18, спецификация OKF 0.3.
+Тегов и релизов у апстрима нет, поэтому версия закреплена по коммиту.
+Лицензия Apache-2.0, текст сохранён в
+[bin/wiki/okf-source/LICENSE](../bin/wiki/okf-source/LICENSE).
+
+`skills/okf-generate/scripts/validate.py` и `skills/okf-consume/scripts/scan.py`
+лежат в `bin/wiki/okf-source/` без изменений. SHA-256 проверяется по
+[manifest](../bin/wiki/okf-source/manifest.json); `LICENSE.md` апстрима хранится
+как `LICENSE`. `SPEC.md` использован для сверки и в комплект не входит. Текст
+навыков `okf-generate` и `okf-consume` в набор не включён.
+
+Скрипты запускаются отдельным процессом из обёрток `okf-lint` и `okf-scan`.
+Обёртки фильтруют находки, но не исправляют скрипты. Найденные дефекты
+апстрима (о них нужно сообщить в апстрим):
+
+- `validate.py` не пропускает блоки кода в `log.md` и выдаёт ложную `E005`
+  на строке `## ` внутри блока. Обход в наборе: пример формата журнала хранится
+  в правилах, а `migrate` называет такие строки неисправимыми.
+- `validate.py` и `scan.py` завершаются с traceback и кодом 1 на любом `.md`
+  не в UTF-8 под корнем, в том числе вне корпуса. Код 1 совпадает с кодом
+  «найдены ошибки». Обёртки распознают это по отсутствию JSON и возвращают код 2.
+- `scan.py` молча принимает повторный ключ во frontmatter и берёт последнее
+  значение; `validate.py` такой файл отклоняет (`E007`).
+- Оба скрипта обходят всё дерево под корнем, включая `node_modules`;
+  ограничить обход нельзя.

@@ -37,7 +37,20 @@ python3 llm-wiki-skill/scripts/install.py /path/to/project --init-wiki --channel
 bin/wiki/lint --dry-run
 ```
 
-CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`). Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`. [Формат источников](skills/wiki-query/references/raw.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md)
+CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`). Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
+
+## Режим OKF
+
+Wiki может вестись в формате [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) 0.3: у страниц знаний есть frontmatter с `type`, `description`, основаниями (`sources`) и полями проверки. Признак режима — `okf_version: "0.3"` в корневом `index.md`. Новая wiki из `--init-wiki` создаётся сразу в этом режиме.
+
+| Команда | Что делает |
+| --- | --- |
+| `bin/wiki/okf-lint` | Проверяет формат OKF валидатором апстрима |
+| `bin/wiki/okf-scan [страницы]` | Показывает доверие, статус и свежесть страниц |
+| `bin/wiki/meta-lint [страницы]` | Перечисляет страницы с пробелами в метаданных |
+| `bin/wiki/migrate` | Показывает план перевода существующей wiki; пишет только с `--write` |
+
+`migrate --write` — единственная команда CLI, кроме `update`, которая пишет в корпус. Перед записью она делает backup. Этим командам нужен PyYAML из `bin/wiki/requirements.txt`; `lint` работает без него. Порядок перевода, проверка и откат — в [руководстве по миграции](docs/migration-0.3.0.md). [Формат источников](skills/wiki-query/references/raw.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md)
 
 ## Обновление инструментов
 
@@ -50,6 +63,6 @@ bin/wiki/update
 
 Updater берёт обновления из канала, выбранного при установке. Канал `main` следует за последним коммитом ветки `main`. Канал `release` следует за последним стабильным релизом на GitHub. Чтобы сменить канал, добавьте `--channel main` или `--channel release`. Новый канал сохраняется для следующих обновлений.
 
-Updater меняет только навыки и `bin/wiki/`. Файлы в `raw/` и `knowledge/` не меняются. Если вы правили управляемые файлы вручную, updater остановится. С флагом `--force` он заменит их и сохранит прежние версии в `.wiki-kit-backups/`. Список изменений по версиям — в [CHANGELOG](CHANGELOG.md).
+Updater меняет только навыки и `bin/wiki/`. Файлы в `raw/` и `knowledge/` не меняются. Если wiki не переведена на OKF 0.3, updater показывает команду миграции. В терминале он предлагает план и мигрирует только после вашего согласия; `--yes` миграцию не запускает. Если вы правили управляемые файлы вручную, updater остановится. С флагом `--force` он заменит их и сохранит прежние версии в `.wiki-kit-backups/`. Список изменений по версиям — в [CHANGELOG](CHANGELOG.md).
 
 Лицензия [MIT](LICENSE). Для сторонних материалов действуют их лицензии.
