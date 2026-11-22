@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from _core import WikiError, discover_repository, relative_path
+from _frontmatter import yaml_loader
 
 UNIT = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*')
 
@@ -46,15 +47,7 @@ def main():
                 import yaml
             except ImportError as error:
                 raise WikiError('raw-lint требует PyYAML; установите bin/wiki/requirements.txt') from error
-            class UniqueSafeLoader(yaml.SafeLoader):
-                def construct_mapping(self, node, deep=False):
-                    self.flatten_mapping(node)
-                    keys = [self.construct_object(key, deep=deep) for key, _ in node.value]
-                    if any(not isinstance(key, str) for key in keys):
-                        raise ValueError('Ключи метаданных должны быть строками')
-                    if len(set(keys)) != len(keys):
-                        raise ValueError('Повторяющийся ключ YAML')
-                    return super().construct_mapping(node, deep=deep)
+            UniqueSafeLoader = yaml_loader(text_timestamps=False, string_keys=True)
         for path in sorted(set(units)):
             if not path.is_relative_to(raw) or not path.resolve().is_relative_to(raw.resolve()):
                 finding('E_RAW_PATH', path, 'Источник вне raw/')

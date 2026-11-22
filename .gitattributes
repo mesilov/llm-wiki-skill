@@ -1,0 +1,2 @@
+# Upstream OKF files are kept byte-for-byte (see manifest.json there).
+bin/wiki/okf-source/** -whitespace

@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/open-knowledge-format/open-knowledge-format",
+  "commit": "527e81aff55992be21507e97004286789126f88c",
+  "license": "Apache-2.0",
+  "files": {
+    "skills/okf-generate/scripts/validate.py": "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49",
+    "skills/okf-consume/scripts/scan.py": "18b3d9914faa0248ad6d3dff255cd9c27959c819228ed099b5ffb41be7057e6d",
+    "LICENSE.md": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac"
+  },
+  "local_paths": {
+    "LICENSE.md": "LICENSE"
+  }
+}
