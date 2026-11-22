@@ -1,0 +1,277 @@
+import json
+import shutil
+import unittest
+from pathlib import Path
+
+from tests.okf.support import (ROOT, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
+                               run_without_yaml, snapshot)
+
+BACKUPS = '.wiki-kit-backups'
+
+
+def content_snapshot(root: Path) -> dict:
+    return {path: (data, mode) for path, (data, mode, _) in snapshot(root).items()
+            if not path.startswith(BACKUPS + '/')}
+
+
+def restore(root: Path, backup: Path) -> None:
+    """The documented manual restore: copy files/ back and delete created files."""
+    meta = json.loads((backup / 'migration.json').read_text(encoding='utf-8'))
+    for relative in meta['modified']:
+        source = backup / 'files' / relative
+        shutil.copy2(source, root / relative)
+    for relative in meta['created']:
+        (root / relative).unlink()
+
+
+@requires_yaml
+class MigrateTest(CorpusTestCase):
+    def setUp(self):
+        super().setUp()
+        legacy_corpus(self.root)
+
+    def plan(self, *args, code=0):
+        result = self.cli('migrate', '--json', *args)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def migrate(self, *args, code=0):
+        return self.plan('--write', *args, code=code)
+
+    def read(self, relative):
+        return (self.root / relative).read_text(encoding='utf-8')
+
+    def test_plan_without_write_changes_nothing(self):
+        before = snapshot(self.root)
+        data = self.plan()
+        self.assertFalse(data['written'])
+        self.assertIsNone(data['backup'])
+        paths = {step['path']: step['action'] for step in data['steps']}
+        self.assertEqual(paths['index.md'], 'create')
+        for page in ('knowledge/log.md', 'knowledge/topic.md', 'knowledge/GLOSSARY.md', 'knowledge/SCHEMA.md'):
+            self.assertEqual(paths[page], 'modify', page)
+        self.assertNotIn('knowledge/index.md', paths)
+        self.assertNotIn('raw/2026-11-01-source/README.md', paths)
+        text = self.cli('migrate')
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('bin/wiki/migrate --write', text.stdout)
+        self.assertTrue(text.stdout.rstrip().splitlines()[-1].startswith('Итог:'))
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_write_then_okf_lint_has_no_errors(self):
+        data = self.migrate()
+        self.assertTrue(data['written'])
+        self.assertTrue((self.root / data['backup']).is_dir())
+        self.assertEqual(data['phase2_pages'], 3)
+        lint = self.cli('okf-lint', '--json')
+        self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
+        self.assertEqual(json.loads(lint.stdout)['errors'], 0)
+        meta = self.cli('meta-lint', '--json')
+        self.assertEqual(meta.returncode, 0, meta.stdout)
+        pages = {f['path'] for f in json.loads(meta.stdout)['findings']}
+        self.assertEqual(pages, {'knowledge/topic.md', 'knowledge/GLOSSARY.md', 'knowledge/SCHEMA.md'})
+        self.assertEqual(self.cli('lint').returncode, 0, self.cli('lint').stdout)
+
+    def test_second_run_has_no_steps(self):
+        self.migrate()
+        before = snapshot(self.root)
+        data = self.migrate()
+        self.assertEqual(data['steps'], [])
+        self.assertFalse(data['written'])
+        self.assertEqual(snapshot(self.root), before)
+        self.assertIn('Изменений нет', self.cli('migrate').stdout)
+
+    def test_backup_restores_original_state(self):
+        (self.root / 'knowledge/topic.md').chmod(0o600)
+        before = content_snapshot(self.root)
+        data = self.migrate()
+        self.assertNotEqual(content_snapshot(self.root), before)
+        restore(self.root, self.root / data['backup'])
+        self.assertEqual(content_snapshot(self.root), before)
+
+    def test_trust_fields_never_written(self):
+        self.migrate('--raw')
+        for path in self.root.rglob('*.md'):
+            if BACKUPS in path.parts:
+                continue
+            text = path.read_text(encoding='utf-8')
+            for key in ('generated:', 'verified:', 'stale_after:'):
+                self.assertNotIn(key, text, path)
+
+    def test_page_frontmatter_added(self):
+        self.migrate()
+        self.assertTrue(self.read('knowledge/topic.md').startswith(
+            '---\ntitle: "Тема"\ntype: Page\n---\n# Тема\n'))
+        self.assertEqual(self.read('index.md').splitlines()[:3], ['---', 'okf_version: "0.3"', '---'])
+
+    def test_page_without_h1_gets_only_type(self):
+        self.write('knowledge/plain.md', 'Текст без заголовка.\n\n```\n# не заголовок\n```\n')
+        self.migrate()
+        self.assertTrue(self.read('knowledge/plain.md').startswith('---\ntype: Page\n---\nТекст'))
+
+    def test_existing_keys_preserved_text_unchanged(self):
+        original = '---\ntags: [a, b]   # комментарий\ncustom: {x: 1}\n---\n# Заголовок «X»\n'
+        self.write('knowledge/keys.md', original)
+        self.write('knowledge/typed.md', '---\ntype: Decision\ntitle: Свой\n---\n# Другой\n')
+        self.write('knowledge/empty-type.md', '---\ntype:\n---\n# Пусто\n')
+        data = self.migrate()
+        self.assertEqual(self.read('knowledge/keys.md'),
+                         '---\ntags: [a, b]   # комментарий\ncustom: {x: 1}\ntitle: "Заголовок «X»"\n'
+                         'type: Page\n---\n# Заголовок «X»\n')
+        self.assertEqual(self.read('knowledge/typed.md'), '---\ntype: Decision\ntitle: Свой\n---\n# Другой\n')
+        self.assertTrue(self.read('knowledge/empty-type.md').startswith('---\ntype:\ntitle: "Пусто"\n---'))
+        self.assertTrue(any('knowledge/empty-type.md' in note for note in data['notes']))
+
+    def test_root_index_existing_variants(self):
+        self.write('index.md', '# Проект\n')
+        self.migrate()
+        self.assertEqual(self.read('index.md'), '---\nokf_version: "0.3"\n---\n# Проект\n')
+        self.write('index.md', '---\ntitle: Сайт\n---\n# Проект\n')
+        self.migrate()
+        self.assertEqual(self.read('index.md'), '---\ntitle: Сайт\nokf_version: "0.3"\n---\n# Проект\n')
+
+    def test_log_titles_moved_and_dates_descending(self):
+        self.migrate()
+        log = self.read('knowledge/log.md')
+        self.assertNotIn('```', log)
+        self.assertNotIn('Формат записи', log)
+        headings = [line for line in log.splitlines() if line.startswith('## ')]
+        self.assertEqual(headings, ['## 2026-11-05', '## 2026-11-01'])
+        self.assertIn('## 2026-11-05\n\n**Вторая запись**\n\n- Что изменилось: уточнение.\n', log)
+        self.assertIn('## 2026-11-01\n\n**Первая запись**\n\n- Что изменилось: тема.\n', log)
+        self.assertTrue(log.index('[Индекс](index.md)') < log.index('## 2026-11-05'))
+
+    def test_log_same_date_entries_keep_order(self):
+        self.write('knowledge/log.md', '# Журнал\n\n## 2026-11-01 — A\n\nтекст A\n\n## 2026-11-02: B\n\n'
+                                       'текст B\n\n## 2026-11-01 - C\n\nтекст C\n')
+        self.migrate()
+        log = self.read('knowledge/log.md')
+        self.assertEqual([line for line in log.splitlines() if line.startswith(('## ', '**'))],
+                         ['## 2026-11-02', '**B**', '## 2026-11-01', '**A**', '## 2026-11-01', '**C**'])
+
+    def test_custom_log_preamble_is_noted(self):
+        self.write('knowledge/log.md', '# Журнал\n\nСвой вводный текст.\n\n## 2026-11-01 — A\n\nтекст\n')
+        data = self.migrate()
+        self.assertIn('Свой вводный текст.', self.read('knowledge/log.md'))
+        self.assertTrue(any('knowledge/log.md' in note for note in data['notes']))
+
+    def test_blockers_refuse_write(self):
+        cases = {
+            'M_FRONTMATTER': ('knowledge/dup.md', '---\ntype: A\ntype: B\n---\n'),
+            'M_RESERVED_FRONTMATTER': ('knowledge/topic/index.md', '---\ntitle: x\n---\n# Индекс\n'),
+            'M_LOG_HEADING': ('knowledge/topic/log.md', '# Журнал\n\n## Без даты\n'),
+            'M_ENCODING': ('knowledge/bad.md', b'# \xff\n'),
+        }
+        for code, (path, content) in cases.items():
+            with self.subTest(code=code):
+                self.write(path, content)
+                before = snapshot(self.root)
+                data = self.migrate(code=1)
+                self.assertFalse(data['written'])
+                blockers = [(b['code'], b['path']) for b in data['blockers']]
+                self.assertIn((code, path), blockers)
+                self.assertEqual(snapshot(self.root), before)
+                self.assertFalse((self.root / BACKUPS).exists())
+                self.assertEqual(self.plan(code=1)['blockers'], data['blockers'])
+                (self.root / path).unlink()
+
+    def test_log_frontmatter_and_code_heading_are_blockers(self):
+        self.write('knowledge/log.md', '---\ntitle: x\n---\n# Журнал\n')
+        self.assertIn('M_RESERVED_FRONTMATTER', {b['code'] for b in self.plan(code=1)['blockers']})
+        self.write('knowledge/log.md', '# Журнал\n\n## 2026-11-01 — A\n\n```md\n## Пример\n```\n')
+        blocker = self.plan(code=1)['blockers'][0]
+        self.assertEqual((blocker['code'], blocker['line']), ('M_LOG_HEADING', 6))
+
+    def test_raw_attachment_log_is_blocker_without_raw_flag(self):
+        self.write('raw/2026-11-01-source/log.md', '# Чужой журнал\n\n## Version 1.0\n')
+        self.write('raw/2026-11-01-source/index.md', '---\ntitle: x\n---\n')
+        blockers = {(b['code'], b['path']) for b in self.plan(code=1)['blockers']}
+        self.assertEqual(blockers, {('M_LOG_HEADING', 'raw/2026-11-01-source/log.md'),
+                                    ('M_RESERVED_FRONTMATTER', 'raw/2026-11-01-source/index.md')})
+
+    def test_symlink_page_is_blocker(self):
+        target = Path(self.temp.name) / 'outside.md'
+        target.write_text('# Вне\n', encoding='utf-8')
+        (self.root / 'knowledge/link.md').symlink_to(target)
+        data = self.plan(code=1)
+        self.assertIn(('M_SYMLINK', 'knowledge/link.md'), {(b['code'], b['path']) for b in data['blockers']})
+
+    @unittest.skipUnless((ROOT / 'templates/wiki/index.md').exists(), 'шаблон 0.3.0 появляется в задаче 6')
+    def test_legacy_template_becomes_new_template(self):
+        legacy = self.root.parent / 'legacy'
+        legacy.mkdir()
+        (legacy / '.git').mkdir()
+        legacy_corpus(legacy, extra=False)
+        result = self.cli('migrate', '--write', '--project', str(legacy))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ('index.md', 'knowledge/log.md', 'knowledge/index.md'):
+            self.assertEqual((legacy / name).read_bytes(), (ROOT / 'templates/wiki' / name).read_bytes(), name)
+
+    def test_raw_flag_converts_source(self):
+        body = '# Источник\n\nТекст.\n'
+        data = self.migrate('--raw')
+        unit = self.read('raw/2026-11-01-source/README.md')
+        self.assertIn('raw/2026-11-01-source/README.md', {step['path'] for step in data['steps']})
+        self.assertEqual(unit, '---\nsources:\n  - resource: "https://example.org/a"\nretrieved: "2026-11-01"\n'
+                               'type: Source\n---\n' + body)
+        import yaml
+        meta = yaml.safe_load(unit.split('---\n')[1])
+        self.assertEqual(meta['sources'][0]['resource'], 'https://example.org/a')
+        self.assertNotIn('source', meta)
+        self.assertEqual(self.migrate('--raw')['steps'], [])
+
+    def test_raw_multiline_source_is_blocker(self):
+        self.write('raw/2026-11-02-note/README.md', '---\nsource: >\n  Интервью\n  с владельцем\n'
+                                                    'retrieved: "2026-11-02"\n---\n# Note\n')
+        self.assertEqual(self.plan()['blockers'], [])
+        blockers = self.plan('--raw', code=1)['blockers']
+        self.assertEqual([(b['code'], b['path']) for b in blockers],
+                         [('M_RAW_SOURCE', 'raw/2026-11-02-note/README.md')])
+
+    def test_crlf_bom_and_mode_preserved(self):
+        self.write('knowledge/win.md', '﻿# Окно\r\n\r\nТекст.\r\n', mode=0o600)
+        self.write('knowledge/log.md', '# Журнал\r\n\r\n## 2026-11-01 — A\r\n\r\nтекст\r\n')
+        self.migrate()
+        page = (self.root / 'knowledge/win.md').read_bytes().decode('utf-8')
+        self.assertEqual(page, '﻿---\r\ntitle: "Окно"\r\ntype: Page\r\n---\r\n# Окно\r\n\r\nТекст.\r\n')
+        self.assertEqual((self.root / 'knowledge/win.md').stat().st_mode & 0o777, 0o600)
+        log = (self.root / 'knowledge/log.md').read_bytes().decode('utf-8')
+        self.assertEqual(log, '# Журнал\r\n\r\n## 2026-11-01\r\n\r\n**A**\r\n\r\nтекст\r\n')
+        before = snapshot(self.root)
+        self.assertEqual(self.migrate()['steps'], [])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_json_plan_shape(self):
+        data = self.plan()
+        for key in ('okf_version', 'steps', 'blockers', 'notes', 'written', 'backup', 'phase2_pages'):
+            self.assertIn(key, data)
+        self.assertIsNone(data['okf_version'])
+        step = data['steps'][0]
+        self.assertEqual(set(step), {'path', 'action', 'changes'})
+        self.assertTrue(step['changes'])
+
+    def test_okf_corpus_has_nothing_to_do(self):
+        okf_root = self.root.parent / 'okf'
+        okf_root.mkdir()
+        (okf_root / '.git').mkdir()
+        okf_corpus(okf_root)
+        page = okf_root / 'knowledge/a.md'
+        page.write_text(page.read_text(encoding='utf-8').replace('type: Page', 'type: Page\ntitle: A'),
+                        encoding='utf-8')
+        result = self.cli('migrate', '--json', '--project', str(okf_root))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)['steps'], [])
+
+
+class MigrateWithoutYamlTest(CorpusTestCase):
+    def test_without_yaml_exit_2(self):
+        legacy_corpus(self.root)
+        before = snapshot(self.root)
+        result = run_without_yaml('migrate', '--write', cwd=self.root)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('requirements.txt', result.stderr)
+        self.assertEqual(snapshot(self.root), before)
+
+
+if __name__ == '__main__':
+    unittest.main()
