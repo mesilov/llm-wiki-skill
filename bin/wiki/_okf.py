@@ -1,16 +1,21 @@
 """Read-only wrappers around the unmodified OKF 0.3 upstream scripts.
 
-The scripts walk every `.md` under the corpus root. When the corpus lives in a
-project root they also read README files, docs and dependencies. The wrappers
-keep only findings and pages inside raw/, knowledge/ and the reserved root
-files.
+The scripts read every `.md` under the root they are given and fail on one that
+is not UTF-8. When the corpus lives in a project root that root also holds
+README files, docs and dependencies. So the scripts run on a temporary view of
+the corpus: its pages are copied in, everything else is a symlink, which the
+scripts skip as outside the bundle while links to it still resolve.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from _core import WikiError, discover_repository, real_parent, relative_path
@@ -39,29 +44,75 @@ def require_yaml(command: str) -> None:
         raise WikiError(f'{command} требует PyYAML; установите bin/wiki/requirements.txt') from error
 
 
+def bundle_files(root: Path) -> list[Path]:
+    """Corpus files that form the OKF bundle, symlinks included.
+
+    The root index.md and log.md, every page in knowledge/, raw/README.md and
+    the README.md of each raw unit. Other files in raw/ are attachments: source
+    material, not concepts, and possibly a foreign bundle (design §4)."""
+    files = [root / name for name in ('index.md', 'log.md')
+             if (root / name).is_file() or (root / name).is_symlink()]
+    knowledge = root / 'knowledge'
+    if knowledge.is_dir():
+        files.extend(path for path in knowledge.rglob('*.md')
+                     if (path.is_file() or path.is_symlink())
+                     and not any(part.startswith('.') for part in path.relative_to(root).parts))
+    raw = root / 'raw'
+    if raw.is_dir():
+        candidates = [raw / 'README.md'] + [folder / 'README.md' for folder in raw.iterdir()
+                                            if folder.is_dir() and not folder.is_symlink()
+                                            and not folder.name.startswith('.')]
+        files.extend(path for path in candidates if path.is_file() or path.is_symlink())
+    return sorted(set(files), key=lambda path: path.relative_to(root).as_posix())
+
+
+def page_files(root: Path) -> list[Path]:
+    """Bundle files the upstream scripts read: regular files, not symlinks."""
+    return [path for path in bundle_files(root) if not path.is_symlink()]
+
+
+def _mirror(source: Path, target: Path, root: Path, pages: set[Path], top: bool) -> None:
+    for entry in sorted(os.scandir(source), key=lambda item: item.name):
+        path, copy = Path(entry.path), target / entry.name
+        if path.relative_to(root) in pages:
+            shutil.copyfile(path, copy)
+        elif (entry.is_dir(follow_symlinks=False) and not entry.name.startswith('.')
+              and (not top or entry.name in ('raw', 'knowledge'))):
+            copy.mkdir()
+            _mirror(path, copy, root, pages, top=False)
+        else:
+            copy.symlink_to(path, target_is_directory=entry.is_dir())
+
+
+@contextmanager
+def bundle_view(root: Path):
+    """Temporary bundle root with copies of the corpus pages and symlinks to everything else."""
+    pages = {path.relative_to(root) for path in page_files(root)}
+    with tempfile.TemporaryDirectory(prefix='wiki-okf-') as folder:
+        view = Path(folder).resolve() / 'bundle'
+        view.mkdir()
+        _mirror(root, view, root, pages, top=True)
+        yield view
+
+
 def undecodable_markdown(root: Path) -> str | None:
-    """First `.md` the upstream scripts would read that is not UTF-8."""
-    resolved = root.resolve()
-    for path in sorted(root.rglob('*.md')):
-        relative = path.relative_to(root)
-        if any(part.startswith('.') for part in relative.parts) or not path.is_file():
-            continue
-        if not path.resolve().is_relative_to(resolved):
-            continue
+    """First corpus page the upstream scripts read that is not UTF-8."""
+    for path in page_files(root):
         try:
             path.read_bytes().decode('utf-8')
         except UnicodeError:
-            return relative.as_posix()
+            return path.relative_to(root).as_posix()
         except OSError:
             continue
     return None
 
 
 def run_upstream(name: str, root: Path, args: list[str]) -> dict:
-    """Run an upstream script in its own process and return its JSON report."""
-    # No -I: it would hide PyYAML installed with `pip install --user`.
-    result = subprocess.run([sys.executable, '-B', str(SCRIPTS[name]), str(root), '--json', *args],
-                            cwd=root, capture_output=True, text=True, check=False)
+    """Run an upstream script on a view of the corpus in its own process; return its JSON report."""
+    with bundle_view(root) as view:
+        # No -I: it would hide PyYAML installed with `pip install --user`.
+        result = subprocess.run([sys.executable, '-B', str(SCRIPTS[name]), str(view), '--json', *args],
+                                cwd=view, capture_output=True, text=True, check=False)
     lines = [line for line in result.stderr.splitlines() if line.strip()]
     detail = lines[-1] if lines else f'код {result.returncode}'
     if result.returncode not in (0, 1):
@@ -71,22 +122,12 @@ def run_upstream(name: str, root: Path, args: list[str]) -> dict:
     except ValueError as error:
         bad = undecodable_markdown(root) if 'UnicodeDecodeError' in result.stderr else None
         if bad:
-            where = 'внутри wiki' if in_scope(bad) else 'вне raw/ и knowledge/'
-            raise WikiError(f'{name} падает на файле не в UTF-8: {bad} ({where}). Скрипт апстрима читает '
-                            'все .md под корнем; перекодируйте файл в UTF-8, переименуйте его '
-                            'или перенесите в каталог, имя которого начинается с точки') from error
+            raise WikiError(f'{name} падает на странице wiki не в UTF-8: {bad}; перекодируйте её в UTF-8') \
+                from error
         raise WikiError(f'{name} не вернул JSON: {detail}') from error
     if not isinstance(report, dict):
         raise WikiError(f'{name} вернул неожиданный ответ')
     return report
-
-
-def scope_files(root: Path) -> int:
-    files = [root / name for name in ('index.md', 'log.md') if (root / name).is_file()]
-    for name in ('raw', 'knowledge'):
-        files.extend(p for p in (root / name).rglob('*.md') if p.is_file()
-                     and not any(part.startswith('.') for part in p.relative_to(root).parts))
-    return sum(path.resolve().is_relative_to(root.resolve()) for path in files)
 
 
 def emit(args, report: dict, lines: list[str], code: int) -> int:
@@ -125,7 +166,7 @@ def lint_main() -> int:
         counts = {level: sum(f['severity'] == level for f in findings) for level in LABELS}
         report = {'okf_version': upstream.get('okf_version'), 'findings': findings,
                   'errors': counts['error'], 'warnings': counts['warning'], 'info': counts['info'],
-                  'files_checked': scope_files(root), 'filtered': filtered,
+                  'files_checked': len(page_files(root)), 'filtered': filtered,
                   'limitations': ['Проверены форма frontmatter, зарезервированные файлы и разрешение путей; '
                                   'смысл, достоверность и обоснованность дат не проверены.',
                                   'Сообщения validate.py приведены без перевода.']}
@@ -159,8 +200,9 @@ def requested_paths(root: Path, paths: list[Path]) -> set[str]:
         if not absolute.is_file():
             raise WikiError(f'Нет файла: {path}')
         relative = relative_path(absolute, root)
-        if not in_scope(relative) or relative in ('index.md', 'log.md') or absolute.suffix != '.md':
-            raise WikiError(f'Путь вне страниц raw/ и knowledge/: {path}')
+        pages = {page.relative_to(root).as_posix() for page in page_files(root)} - {'index.md', 'log.md'}
+        if relative not in pages:
+            raise WikiError(f'Не страница wiki (knowledge/ или README.md единицы raw): {path}')
         selected.add(relative)
     return selected
 

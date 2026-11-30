@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from _core import WikiError, discover_repository, without_code_lines
 from _frontmatter import BOM, FrontmatterError, scan_okf_version, split_frontmatter
+from _okf import bundle_files
 
 OKF_VERSION = '0.3'
 COMMAND = 'bin/wiki/migrate'
@@ -115,18 +116,6 @@ def relative(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-def scope_files(root: Path) -> list[Path]:
-    files = [root / name for name in ('index.md', 'log.md') if (root / name).exists() or
-             (root / name).is_symlink()]
-    for name in ('raw', 'knowledge'):
-        folder = root / name
-        if folder.is_dir():
-            files.extend(p for p in folder.rglob('*.md')
-                         if not any(part.startswith('.') for part in p.relative_to(root).parts)
-                         and (p.is_file() or p.is_symlink()))
-    return sorted(set(files), key=lambda p: relative(root, p))
-
-
 def starts_with_frontmatter(lines: list[str]) -> bool:
     return bool(lines) and bare(lines[0]) == '---'
 
@@ -207,7 +196,7 @@ class Planner:
         self.plan.contents[name] = (text.encode('utf-8'), mode)
 
     def run(self) -> Plan:
-        files = scope_files(self.root)
+        files = bundle_files(self.root)  # Attachments in raw/ are material and are never read.
         index = self.root / 'index.md'
         if not index.exists() and not index.is_symlink():
             self.create_index()

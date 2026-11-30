@@ -59,7 +59,7 @@ def write(root: Path, relative: str, content, mode=None) -> Path:
     if isinstance(content, bytes):
         path.write_bytes(content)
     else:
-        path.write_text(content, encoding='utf-8', newline='')
+        path.write_bytes(content.encode('utf-8'))  # Keeps \r\n as written; works on Python 3.9.
     if mode is not None:
         path.chmod(mode)
     return path
