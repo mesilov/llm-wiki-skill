@@ -25,13 +25,20 @@ if not helper.is_file():
 from _kit import (MANIFEST, REPOSITORY, SKILLS, check_destination, kit_files,
                   make_manifest, manifest_bytes, read_manifest, source_files, source_identity)
 
-AGENTS = {'claude': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode'}
+AGENTS = {'claude': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode', 'dsh': 'DeepSeek Harness'}
+# Where each harness discovers the project skills installed by this script.
+DISCOVERY = {
+    'claude': '.claude/skills/ -> .agents/skills/',
+    'codex': '.agents/skills/',
+    'opencode': '.agents/skills/',
+    'dsh': '.agents/skills/ (после .dsh/skills/ проекта)',
+}
 
 
 def installation_plan(root: Path, init_wiki: bool, claude: bool, managed):
     if init_wiki:
         required = [Path('templates/wiki') / name for name in (
-            'raw/README.md', 'knowledge/SCHEMA.md', 'knowledge/index.md',
+            'index.md', 'raw/README.md', 'knowledge/SCHEMA.md', 'knowledge/index.md',
             'knowledge/GLOSSARY.md', 'knowledge/log.md')]
         for relative in required:
             check_destination(KIT / relative, KIT)
@@ -102,8 +109,7 @@ def main():
         print(f'Агент: {AGENTS[agent]}')
         print(f'Проект: {root}')
         print('Навыки: .agents/skills/; CLI: bin/wiki/')
-        if agent == 'claude':
-            print('Обнаружение Claude Code: .claude/skills/ -> .agents/skills/')
+        print(f'Обнаружение {AGENTS[agent]}: {DISCOVERY[agent]}')
         for source, target in copies:
             print(f'{"План" if args.dry_run else "Копирование"}: {target.relative_to(root)}')
             if not args.dry_run:

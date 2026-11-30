@@ -206,6 +206,38 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(json.loads(self.manifest.read_text())['commit'], NEW)
         self.assertTrue((self.root / '.claude/skills/wiki-query').is_symlink())
 
+    def drop_skill(self, name):
+        """Reproduce an installation left by an updater that did not know the skill."""
+        shutil.rmtree(self.root / '.agents/skills' / name)
+        (self.root / '.claude/skills' / name).unlink()
+        data = json.loads(self.manifest.read_text())
+        for key in ('files', 'modes'):
+            data[key] = {path: value for path, value in data[key].items()
+                         if not path.startswith(f'.agents/skills/{name}/')}
+        data['commit'] = NEW
+        self.manifest.write_text(json.dumps(data))
+
+    def test_skill_unknown_to_previous_updater_is_installed_with_alias(self):
+        self.drop_skill('wiki-research')
+        code, output, error = self.run_update('--check', '--json')
+        self.assertEqual(code, 1, error)
+        self.assertTrue(json.loads(output)['update_available'])
+        code, _, error = self.run_update('--yes')
+        self.assertEqual(code, 0, error)
+        self.assertTrue((self.root / '.agents/skills/wiki-research/SKILL.md').is_file())
+        alias = self.root / '.claude/skills/wiki-research'
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(alias.resolve(), (self.root / '.agents/skills/wiki-research').resolve())
+        self.assertIn('.agents/skills/wiki-research/SKILL.md',
+                      json.loads(self.manifest.read_text())['files'])
+        self.assertEqual(self.run_update('--check')[0], 0)
+
+    def test_update_adds_no_claude_alias_to_project_without_them(self):
+        shutil.rmtree(self.root / '.claude')
+        code, _, error = self.run_update('--yes')
+        self.assertEqual(code, 0, error)
+        self.assertFalse((self.root / '.claude').exists())
+
     def test_force_updates_without_reading_stdin(self):
         with patch('builtins.input', side_effect=AssertionError('must not ask')):
             code, _, error = self.run_update('--force')

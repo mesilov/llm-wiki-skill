@@ -62,6 +62,34 @@ class MinimalTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['knowledge_pages'], 1)
 
+    def test_status_reports_size_and_longest_pages(self):
+        (self.root / 'knowledge/index.md').write_text('# Wiki\n\n[a](a.md) [b](b.md)\n')
+        (self.root / 'knowledge/a.md').write_text('---\ntitle: skipped words here\n---\n# A\n\n' + 'слово ' * 40)
+        (self.root / 'knowledge/b.md').write_text('# B\n\nкоротко\n')
+        (self.root / 'raw/source.md').write_text('сырой ' * 500)
+        data = json.loads(self.run_cli('status', '--json').stdout)
+        self.assertEqual(data['knowledge_words'], 4 + 42 + 3)
+        self.assertEqual(data['longest_pages'][0], {'path': 'knowledge/a.md', 'words': 42})
+        self.assertEqual([p['path'] for p in data['longest_pages']],
+                         ['knowledge/a.md', 'knowledge/index.md', 'knowledge/b.md'])
+        text = self.run_cli('status').stdout
+        self.assertIn('knowledge_words: 49', text)
+        self.assertIn('42 knowledge/a.md', text)
+
+    def test_status_size_limits_list_and_handles_empty_corpus(self):
+        for number in range(7):
+            (self.root / f'knowledge/p{number}.md').write_text('w ' * (number + 2))
+        data = json.loads(self.run_cli('status', '--json').stdout)
+        self.assertEqual(len(data['longest_pages']), 5)
+        self.assertEqual(data['longest_pages'][0]['path'], 'knowledge/p6.md')
+        for path in (self.root / 'knowledge').iterdir():
+            path.unlink()
+        result = self.run_cli('status', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual((data['knowledge_words'], data['longest_pages']), (0, []))
+        self.assertEqual(self.run_cli('status').returncode, 0)
+
     def test_unsafe_markdown_is_not_read(self):
         with tempfile.TemporaryDirectory() as outside:
             secret = Path(outside) / 'secret.md'

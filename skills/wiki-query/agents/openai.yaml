@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Query"
+  short_description: "Ответы по wiki с основаниями, без изменения файлов"
+  default_prompt: "Используй $wiki-query, чтобы ответить на вопрос по wiki и указать основания."

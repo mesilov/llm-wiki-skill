@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Research"
+  short_description: "Исследование вопроса с сохранением источников в wiki"
+  default_prompt: "Используй $wiki-research, чтобы исследовать вопрос, сохранить найденные источники и датированный ответ в wiki."

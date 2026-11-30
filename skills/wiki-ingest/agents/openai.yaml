@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Ingest"
+  short_description: "Сохранение источников и наблюдений в wiki"
+  default_prompt: "Используй $wiki-ingest, чтобы сохранить переданный источник и включить его в wiki."
