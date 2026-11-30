@@ -33,11 +33,19 @@ class DocsTest(unittest.TestCase):
         for part in ('.wiki-kit-backups/migrate-', 'migration.json', '"created"', '"modified"', 'files/'):
             self.assertIn(part, text)
 
-    def test_changelog_unreleased_mentions_upgrade(self):
+    def test_changelog_mentions_upgrade_to_0_3_0(self):
+        # Записи 0.3.0 живут в Unreleased до выпуска, затем в разделе версии
+        # (0.3.0-rc-N, 0.3.0). Ищем первый из них, где есть содержимое.
         text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
-        unreleased = text.split('## Unreleased', 1)[1].split('\n## ', 1)[0]
+        sections = {}
+        for chunk in text.split('\n## ')[1:]:
+            heading, _, body = chunk.partition('\n')
+            sections.setdefault(heading.split(' ', 1)[0], body)
+        candidates = [body for name, body in sections.items()
+                      if name == 'Unreleased' or name.startswith('0.3.0')]
+        section = next((body for body in candidates if body.strip()), '')
         for part in ('OKF 0.3', 'bin/wiki/migrate', 'migration-0.3.0.md', 'следующего запуска'):
-            self.assertIn(part, unreleased)
+            self.assertIn(part, section)
 
 
 if __name__ == '__main__':
