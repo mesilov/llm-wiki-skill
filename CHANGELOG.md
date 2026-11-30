@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- У навыков `wiki-*` появился файл `agents/openai.yaml`
+  ([issue #19](https://github.com/mesilov/llm-wiki-skill/issues/19)). Codex
+  показывает из него название, короткую подпись и заготовку запроса вместо
+  технического имени и `description` для модели. Поведение навыков не
+  меняется: инструкции остаются в `SKILL.md`. Claude Code и OpenCode каталог
+  `agents/` не читают. Файл необязателен для работы комплекта и не входит в
+  обязательные ресурсы установщика. Updater добавит его в существующую
+  установку при обычном обновлении.
+
 - Установщик поддерживает DeepSeek Harness: `--agent dsh`
   ([issue #14](https://github.com/mesilov/llm-wiki-skill/issues/14)).
   DSH читает навыки из `.agents/skills/` проекта, поэтому установка для него

@@ -32,6 +32,16 @@ doctor донора. Они проверяют только Python 3.10+ и на
 без сети, авторизации, выбора remote и Python-зависимости
 ([issue #20](https://github.com/mesilov/llm-wiki-skill/issues/20)).
 
+Файлы `skills/wiki-*/agents/openai.yaml` повторяют формат донора, тексты
+написаны заново. Поля `interface` (`display_name`, `short_description`,
+`default_prompt`) сверены 2026-11-30 со страницей Codex
+[Build skills](https://developers.openai.com/codex/skills) и справкой
+[`openai_yaml.md`](https://github.com/openai/skills/blob/main/skills/.system/skill-creator/references/openai_yaml.md)
+навыка skill-creator. Из справки взяты правила: строки в кавычках,
+`short_description` не длиннее 64 символов, `default_prompt` называет навык
+через `$имя`. Чтение файла проверено вызовом `skills/list` в `codex app-server`
+(codex-cli 0.162.1).
+
 SimpleEn-RU: `GregoryPletnev/SimpleEn-RU`, commit
 `aefcd51664f549801758bd5530d9e0f6bba415fc`. Восемь исходных файлов проверяются
 по [manifest](../skills/wiki-query/references/utr-source/manifest.json).

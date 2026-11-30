@@ -87,6 +87,8 @@ class InstallTest(unittest.TestCase):
                 manifest = json.loads((self.root / 'skill-version.json').read_text())
                 self.assertEqual(manifest['repository'], 'mesilov/llm-wiki-skill')
                 self.assertEqual(len(list((self.root / '.agents/skills').glob('*/SKILL.md'))), 4)
+                self.assertEqual(len(list((self.root / '.agents/skills').glob('*/agents/openai.yaml'))), 4)
+                self.assertIn('.agents/skills/wiki-query/agents/openai.yaml', manifest['files'])
                 for name, digest in manifest['files'].items():
                     path = self.root / name
                     self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
