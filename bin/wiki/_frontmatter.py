@@ -35,11 +35,17 @@ class Frontmatter:
     bom: bool = False
 
 
+def starts_with_frontmatter(text: str) -> bool:
+    """True when the first line is exactly `---`; a BOM and `\\r` do not count."""
+    lines = text.lstrip(BOM).splitlines()
+    return bool(lines) and lines[0].rstrip('\r') == '---'
+
+
 def _block_lines(text: str) -> list[str] | None:
     """Lines between the opening and closing `---`, or None without a closed block."""
-    lines = text.lstrip(BOM).splitlines()
-    if not lines or lines[0].rstrip('\r') != '---':
+    if not starts_with_frontmatter(text):
         return None
+    lines = text.lstrip(BOM).splitlines()
     for index in range(1, len(lines)):
         if lines[index].rstrip('\r') == '---':
             return [line.rstrip('\r') for line in lines[1:index]]

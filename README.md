@@ -50,7 +50,7 @@ bin/wiki/doctor
 bin/wiki/lint --dry-run
 ```
 
-CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`). Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
+CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`). Frontmatter в `index.md` внутри `knowledge/` и в `log.md` — ошибка (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): формат OKF его запрещает, а корневому `index.md` разрешает. Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
 
 ## Режим OKF
 
@@ -63,7 +63,7 @@ Wiki может вестись в формате [Open Knowledge Format](https:/
 | `bin/wiki/meta-lint [страницы]` | Перечисляет страницы с пробелами в метаданных |
 | `bin/wiki/migrate` | Показывает план перевода существующей wiki; пишет только с `--write` |
 
-`migrate --write` — единственная команда CLI, кроме `update`, которая пишет в корпус. Перед записью она делает backup. Этим командам нужен PyYAML из `bin/wiki/requirements.txt`; `lint` работает без него. Порядок перевода, проверка и откат — в [руководстве по миграции](docs/migration-0.3.0.md). [Формат источников](skills/wiki-query/references/raw.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md)
+`migrate --write` — единственная команда CLI, кроме `update`, которая пишет в корпус. Перед записью она делает backup. Этим командам нужен PyYAML из `bin/wiki/requirements.txt`; `lint` работает без него. Пока в корневом `index.md` нет `okf_version`, `okf-lint` проверяет только зарезервированные файлы и предупреждает `W125`. Порядок перевода, проверка и откат — в [руководстве по миграции](docs/migration-0.3.0.md). [Формат источников](skills/wiki-query/references/raw.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md)
 
 ## Рекомендуемые инструменты
 
