@@ -178,9 +178,7 @@ class OkfScanTest(CorpusTestCase):
         data = self.scan('knowledge/a.md')
         self.assertEqual([p['path'] for p in data['pages']], ['knowledge/a.md'])
         self.assertEqual(data['summary']['selected'], 1)
-        text = self.cli('okf-scan', 'knowledge/a.md').stdout.rstrip().splitlines()
-        self.assertFalse(any(line.startswith('Итог:') for line in text))
-        self.assertTrue(any(line.startswith('knowledge/a.md [Page]') for line in text))
+        self.assertEqual(self.cli('okf-scan', 'knowledge/a.md').stdout, '🔍 okf-scan: ⚪ a не проверена\n')
 
     def test_okf_scan_paths_through_symlinked_project(self):
         okf_corpus(self.root)
@@ -222,7 +220,7 @@ class OkfScanTest(CorpusTestCase):
         self.assertEqual(pages['knowledge/old.md']['replacement'], 'knowledge/b.md')
         self.assertFalse(pages['knowledge/old.md']['current'])
         text = self.cli('okf-scan', '--now', '2026-12-01T00:00:00Z').stdout
-        self.assertIn('knowledge/b.md', text.split('заменена')[1])
+        self.assertIn('- 🛑 old — deprecated, замена → b', text)
 
     def test_okf_scan_rewritten_after_review_is_unverified(self):
         okf_corpus(self.root)
@@ -263,7 +261,7 @@ class OkfScanLabelTest(CorpusTestCase):
         return result.stdout
 
     def label(self, *args):
-        return self.text(*args).split('\n\n```text\n')[0]
+        return self.text(*args).rstrip('\n').split('\n\n```text\n')[0].split('\n\n✅ значит')[0]
 
     def test_single_page_states(self):
         cases = {
@@ -297,17 +295,34 @@ class OkfScanLabelTest(CorpusTestCase):
         page = self.page('topic/telegram', HUMAN)
         self.assertEqual(self.label(page, 'knowledge/topic/index.md', 'knowledge/topic/log.md'),
                          '🔍 okf-scan: ✅🧐 telegram проверена человеком')
-        self.assertEqual(self.label('knowledge/topic/index.md'), '🔍 okf-scan: 0 статей')
+        self.assertEqual(self.text('knowledge/topic/index.md'), '🔍 okf-scan: нет статей для проверки\n')
 
     def test_output_is_ready_markdown(self):
         text = self.text(self.page('telegram', HUMAN))
-        self.assertEqual(text.splitlines()[:4], [
-            '🔍 okf-scan: ✅🧐 telegram проверена человеком', '', '```text',
-            'knowledge/telegram.md [Page] проверена человеком, stable, без stale_after'])
-        self.assertEqual(text.rstrip().splitlines()[4:], [
-            '```', '', '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'])
-        self.assertNotIn('Итог:', text)
-        self.assertNotIn('✅ значит', self.text(self.page('plain')))
+        self.assertEqual(text.splitlines(), [
+            '🔍 okf-scan: ✅🧐 telegram проверена человеком', '',
+            '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'])
+        self.assertEqual(self.text(self.page('plain')), '🔍 okf-scan: ⚪ plain не проверена\n')
+
+    def test_code_block_adds_only_what_label_lacks(self):
+        bad = self.page('ok', 'stale_after: "до конца года"\n')
+        self.assertEqual(self.text(bad, self.page('vk')).splitlines(), [
+            '🔍 okf-scan: 2 статьи · 🛑 1 · ⚪ 1', '',
+            '- 🛑 ok — срок не читается', '- ⚪ vk — не проверена', '', '```text',
+            'knowledge/ok.md: stale_after «до конца года» не разбирается, страница считается устаревшей', '```'])
+        hidden = self.page('old', HUMAN + 'status: deprecated\ngenerated: {by: "agent:x", at: "2026-11-23T09:00:00Z"}\n')
+        self.assertEqual(self.text(hidden).splitlines(), [
+            '🔍 okf-scan: 🛑 old deprecated', '', '```text',
+            'knowledge/old.md: проверки старше последней правки не учтены', '```'])
+        for fields in (HUMAN + 'generated: {by: "agent:x", at: "2026-11-23T09:00:00Z"}\n', 'status: archived\n'):
+            self.assertNotIn('```', self.text(self.page('same', fields)))
+
+    def test_folded_pages_are_listed_in_code_block(self):
+        stale = [self.page(f's{i}', 'stale_after: "2026-06-01"\n') for i in range(6)]
+        plain = [self.page(f'p{i}') for i in range(6)]
+        block = self.text(*stale, *plain).split('```text\n')[1].splitlines()
+        self.assertEqual(block, ['knowledge/s5.md [Page] не проверена, stable, устарела с 2026-06-01']
+                         + [f'knowledge/p{i}.md [Page] не проверена, stable, без stale_after' for i in range(6)] + ['```'])
 
     def test_disclaimer_is_dropped_next_to_stop_mark(self):
         clean, draft = self.page('telegram', HUMAN), self.page('vk', 'status: draft\n')

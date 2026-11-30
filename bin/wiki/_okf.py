@@ -247,31 +247,47 @@ def page_class(page: dict) -> tuple[str, str]:
     return TRUST_CLASS[page['trust']], f"{state}, свежая до {page['stale_after']}" if page['stale_after'] else state
 
 
-def label_lines(items: list[tuple[str, str, str]], okf_on: bool) -> list[str]:
+def label_lines(items: list[tuple[str, str, str]], okf_on: bool) -> tuple[list[str], set[str]]:
     """The answer label: how far the scanned pages can be relied on.
 
     `items` holds (path, class, state). One page gives one line; several give a
-    header with counts and a list ordered by class, then by path."""
+    header with counts and a list ordered by class, then by path. The second
+    value holds the paths that a folded class left without a line of their own."""
     prefix = '🔍 okf-scan: ' + ('' if okf_on else '🔌 OKF выключен · ')
     items = sorted(items, key=lambda item: (CLASSES.index(item[1]), item[0]))
     names = {path: short_name(path) for path, _, _ in items}
     for depth in (2, 3):
         repeated = {name for name in names.values() if list(names.values()).count(name) > 1}
         names = {path: short_name(path, depth) if name in repeated else name for path, name in names.items()}
+    if not items:
+        return [f'{prefix}нет статей для проверки'], set()
     if len(items) == 1:
         path, mark, state = items[0]
-        return [f'{prefix}{mark} {names[path]} {state}']
+        return [f'{prefix}{mark} {names[path]} {state}'], set()
     groups = {mark: [item for item in items if item[1] == mark] for mark in CLASSES}
     header = prefix + ' · '.join([plural(len(items))] + [f'{mark} {len(group)}' for mark, group in groups.items() if group])
-    rows = []
+    rows, folded = [], set()
     for mark, group in groups.items():
         if len(group) > FOLDED and mark in CLASS_STATE:
             rows.append(f'- {mark} {len(group)} — {CLASS_STATE[mark]}')
+            folded.update(path for path, _, _ in group)
             continue
         rows.extend(f'- {mark} {names[path]} — {state}' for path, _, state in group[:FOLDED])
         if len(group) > FOLDED:
             rows.append(f'- {mark} ещё {len(group) - FOLDED}')
-    return [header] if len(rows) < 2 else [header, '', *rows]
+            folded.update(path for path, _, _ in group[FOLDED:])
+    return ([header] if len(rows) < 2 else [header, '', *rows]), folded
+
+
+def note_text(page: dict, note: str, state: str) -> str | None:
+    """A scan.py note in Russian, or None when the label already says the same."""
+    if note.startswith('stale_after') and 'malformed' in note:
+        return f"stale_after «{page['stale_after']}» не разбирается, страница считается устаревшей"
+    if note == 'verified only before the last change':
+        return None if state == 'проверка до последней правки' else 'проверки старше последней правки не учтены'
+    if note.startswith('unknown status'):
+        return None if state.startswith('статус ') else f"неизвестный статус {page['status']}, страница не текущая"
+    return note
 
 
 def requested_paths(root: Path, paths: list[Path]) -> set[str]:
@@ -324,23 +340,32 @@ def scan_main() -> int:
         # index.md и log.md ниже корня — навигация и журнал (SPEC OKF §8, §9), scan.py их не описывает.
         items += [(path, '⚠️', 'нет в выводе') for path in sorted((selected or set()) - seen)
                   if Path(path).name not in ('index.md', 'log.md')]
-        label = label_lines(items, version is not None)
+        label, folded = label_lines(items, version is not None)
+        states = {path: state for path, _, state in items}
+        order = {path: (CLASSES.index(mark), path) for path, mark, _ in items}
         report = {'okf_version': upstream.get('okf_version'), 'now': upstream.get('now'),
                   'label': '\n'.join(label), 'pages': pages, 'not_concepts': not_concepts, 'summary': summary,
                   'limitations': ['Уровень доверия и свежесть рассчитаны по frontmatter; '
                                   'истинность текста и источников не проверена.',
-                                  'Заметки scan.py приведены без перевода.']}
-        lines = [*label, '', '```text']
-        for page in pages:
-            line = (f"{page['path']} [{page['type']}] {TRUST.get(page['trust'], page['trust'])}, "
-                    f"{page['status']}, {freshness(page)}")
-            if page['status'] == 'deprecated' and page['superseded_by']:
-                line += f", заменена {page['replacement'] or page['superseded_by']}"
-            lines.append(line)
-            lines.extend(f'    заметка: {note}' for note in page['notes'])
-        for item in not_concepts:
-            lines.append(f"{item['path']}: не концепция OKF ({item['reason']})")
-        lines.append('```')
+                                  'Заметки scan.py в pages приведены без перевода.']}
+        # Блок кода дополняет ярлык: страницы без своей строки в нём и заметки, которых он не передал.
+        details = []
+        for page in sorted(pages, key=lambda page: order[page['path']]):
+            notes = [text for text in (note_text(page, note, states[page['path']]) for note in page['notes']) if text]
+            if page['path'] in folded:
+                line = (f"{page['path']} [{page['type']}] {TRUST.get(page['trust'], page['trust'])}, "
+                        f"{page['status']}, {freshness(page)}")
+                if page['status'] == 'deprecated' and page['superseded_by']:
+                    line += f", заменена {page['replacement'] or page['superseded_by']}"
+                details.append(line)
+                details.extend(f'    заметка: {note}' for note in notes)
+            else:
+                details.extend(f"{page['path']}: {note}" for note in notes)
+        details.extend(f"{item['path']}: не концепция OKF ({item['reason']})"
+                       for item in not_concepts if item['path'] in folded)
+        details.extend(f'{path}: нет в выводе' for path in sorted(folded - {p['path'] for p in pages}
+                                                                    - {n['path'] for n in not_concepts}))
+        lines = [*label, '', '```text', *details, '```'] if details else list(label)
         marks = {mark for _, mark, _ in items}
         # Рядом с 🛑 читатель и так осторожен; оговорка нужна, когда ярлык выглядит чистым.
         if marks & {'✅🤖', '✅🧐'} and '🛑' not in marks:
