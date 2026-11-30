@@ -206,15 +206,16 @@ frontmatter даёт `M_FRONTMATTER_LAYOUT` вместо невалидного 
 
 ### Автоматические проверки
 
-- `python3 -m unittest discover -s tests -t .` — 250 тестов, 1 пропуск, без ошибок.
+- `python3 -m unittest discover -s tests -t .` — 255 тестов после merge `dev`, 1 пропуск, без ошибок.
 - `git diff --check` относительно `origin/dev` — без находок.
 - Пять SKILL.md прошли `skill-creator/scripts/quick_validate.py`.
   `wiki-research` занимает 40 строк и ссылается только на ресурсы набора.
 
 ### Установка и обновление
 
-Во временных проектах installer поставил пять навыков для Codex, Claude Code и
-OpenCode; для Claude Code создано пять ссылок `.claude/skills/`. Локальный
+Во временных проектах installer поставил пять навыков для Codex, Claude Code,
+OpenCode и DeepSeek Harness (после merge `dev`); для Claude Code создано пять
+ссылок `.claude/skills/`. Локальный
 навык мейнтейнера не копируется. `lint --dry-run` и `doctor` нового корпуса
 завершились с кодом 0.
 

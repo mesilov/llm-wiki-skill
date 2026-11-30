@@ -24,8 +24,63 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_dry_run_names_each_agent_and_its_discovery_path(self):
+        expected = {
+            'codex': ('Codex', '.agents/skills/'),
+            'claude': ('Claude Code', '.claude/skills/ -> .agents/skills/'),
+            'opencode': ('OpenCode', '.agents/skills/'),
+            'dsh': ('DeepSeek Harness', '.agents/skills/ (после .dsh/skills/ проекта)'),
+        }
+        for agent, (title, discovery) in expected.items():
+            with self.subTest(agent=agent):
+                result = self.run_install('--agent', agent, '--dry-run')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'Агент: {title}\n', result.stdout)
+                self.assertIn(f'Обнаружение {title}: {discovery}\n', result.stdout)
+                self.assertIn('План: .agents/skills/wiki-query/SKILL.md\n', result.stdout)
+                self.assertEqual('План: .claude/skills/wiki-query' in result.stdout, agent == 'claude')
+                self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_unknown_agent_rejected(self):
+        result = self.run_install('--agent', 'deepseek', '--dry-run')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('invalid choice', result.stderr)
+
+    def test_each_agent_repeat_install_writes_nothing(self):
+        for agent in ('codex', 'claude', 'opencode', 'dsh'):
+            with self.subTest(agent=agent), tempfile.TemporaryDirectory() as folder:
+                self.root = Path(folder)
+                first = self.run_install('--agent', agent, '--init-wiki')
+                self.assertEqual(first.returncode, 0, first.stderr)
+                again = self.run_install('--agent', agent, '--init-wiki')
+                self.assertEqual(again.returncode, 0, again.stderr)
+                self.assertIn('Файлов: 0; ссылок: 0.', again.stdout)
+                self.assertNotIn('Запись: skill-version.json', again.stdout)
+                self.assertEqual((self.root / '.claude').exists(), agent == 'claude')
+                self.assertFalse((self.root / '.dsh').exists())
+
+    def test_claude_alias_conflict_does_not_partially_install(self):
+        alias = self.root / '.claude/skills/wiki-query'
+        alias.mkdir(parents=True)
+        result = self.run_install('--agent', 'claude')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Конфликт', result.stderr)
+        self.assertFalse((self.root / '.agents').exists())
+        self.assertFalse(alias.is_symlink())
+
+    def test_dsh_conflict_in_shared_skills_does_not_partially_install(self):
+        skill = self.root / '.agents/skills/wiki-query/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        skill.write_text('user skill')
+        result = self.run_install('--agent', 'dsh')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Конфликт', result.stderr)
+        self.assertEqual(skill.read_text(), 'user skill')
+        self.assertFalse((self.root / 'bin').exists())
+        self.assertFalse((self.root / 'skill-version.json').exists())
+
     def test_install_all_agents_and_repeat_without_changes(self):
-        for agent in ('codex', 'claude', 'opencode'):
+        for agent in ('codex', 'claude', 'opencode', 'dsh'):
             with self.subTest(agent=agent):
                 result = self.run_install('--agent', agent, '--init-wiki')
                 self.assertEqual(result.returncode, 0, result.stderr)
