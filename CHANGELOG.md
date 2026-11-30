@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Самодиагностика окружения `bin/wiki/doctor`
+  ([issue #20](https://github.com/mesilov/llm-wiki-skill/issues/20)).
+  Команда проверяет Python 3.10+ и наличие хотя бы одного рабочего клиента
+  forge (`gh` или `glab`). Код выхода 0 — окружение готово, 1 — есть ошибки.
+  Doctor написан на POSIX sh для Linux и macOS и на cmd для Windows
+  (`bin\wiki\doctor.cmd`), поэтому сам не зависит от Python. Он ничего
+  не записывает, не обращается к сети и не проверяет авторизацию. Общий
+  контракт навыков описывает, когда запускать самодиагностику. Installer
+  и updater ставят оба файла. `doctor.cmd` хранится с CRLF
+  (`.gitattributes`). Добавлен CI: тесты doctor на Ubuntu, macOS и Windows,
+  полный набор тестов на Ubuntu и macOS.
+
 - Поддержка OKF 0.3 ([issue #11](https://github.com/mesilov/llm-wiki-skill/issues/11)).
   Режим включается полем `okf_version: "0.3"` в корневом `index.md` корпуса.
   Без этого поля команды и навыки работают как раньше; исключения — строка

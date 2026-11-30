@@ -1,0 +1,119 @@
+#!/bin/sh
+# Self-diagnosis of the wiki kit environment on Linux and macOS.
+# Plain POSIX sh on purpose: it must report a missing Python, so it cannot need one.
+# Windows uses doctor.cmd with the same checks. Writes nothing, uses no network.
+set -u
+
+usage() {
+  printf '%s\n' \
+    'Использование: bin/wiki/doctor' \
+    '' \
+    'Проверяет окружение комплекта llm-wiki:' \
+    '  - Python 3.10+ (CLI запускается через python3);' \
+    '  - хотя бы один рабочий клиент forge: gh или glab.' \
+    'Ничего не записывает, не обращается к сети и не проверяет авторизацию.' \
+    'Код выхода: 0 — окружение готово, 1 — есть ошибки, 2 — неверные аргументы.'
+}
+
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -eq 1 ] && { [ "$1" = '-h' ] || [ "$1" = '--help' ]; }; then
+    usage
+    exit 0
+  fi
+  usage >&2
+  exit 2
+fi
+
+NL='
+'
+errors=0
+
+report() {
+  printf '%-6s %s\n' "$1" "$2"
+}
+
+# Absolute path of a command from PATH, or empty. Never the current directory.
+resolve() {
+  found=$(command -v "$1" 2>/dev/null) || found=''
+  case $found in
+    /*) ;;
+    *) found='' ;;
+  esac
+}
+
+# Prints "<version> ok|old"; also valid Python 2, so an old interpreter is named.
+PY_PROBE='import sys; v=sys.version_info; sys.stdout.write(".".join(map(str, v[:3])) + (" ok" if v[:2] >= (3, 10) else " old"))'
+
+# Sets py_path, py_version and py_state: missing, ok, old or broken.
+probe_python() {
+  py_path='' py_version='' py_state=missing
+  resolve "$1"
+  [ -n "$found" ] || return 0
+  py_path=$found
+  out=$("$found" -c "$PY_PROBE" </dev/null 2>/dev/null) || out=''
+  case $out in
+    *' ok') py_version=${out% ok} py_state=ok ;;
+    *' old') py_version=${out% old} py_state=old ;;
+    *) py_state=broken ;;
+  esac
+}
+
+check_python() {
+  probe_python python3
+  if [ "$py_state" = ok ]; then
+    report ok "python3 $py_version: $py_path"
+    return
+  fi
+  main_state=$py_state main_version=$py_version main_path=$py_path
+
+  probe_python python
+  if [ "$py_state" = ok ]; then
+    report warn "python $py_version: $py_path; команды bin/wiki/* ищут python3 — запускайте их так: python bin/wiki/<команда>"
+    return
+  fi
+
+  errors=$((errors + 1))
+  case $main_state in
+    old) report error "Python $main_version ($main_path): нужен Python 3.10+" ;;
+    broken) report error "Python: $main_path не запускается; нужен Python 3.10+" ;;
+    *)
+      case $py_state in
+        old) report error "Python $py_version ($py_path): нужен Python 3.10+" ;;
+        broken) report error "Python: $py_path не запускается; нужен Python 3.10+" ;;
+        *) report error 'Python 3.10+ не найден (python3, python)' ;;
+      esac ;;
+  esac
+}
+
+check_forge() {
+  working=0
+  for tool in gh glab; do
+    resolve "$tool"
+    if [ -z "$found" ]; then
+      report skip "$tool: не найден"
+      continue
+    fi
+    if out=$(GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 GLAB_CHECK_UPDATE=false \
+        NO_COLOR=1 "$found" --version </dev/null 2>/dev/null); then
+      first=${out%%"$NL"*}
+      report ok "$tool: ${first:-$found}"
+      working=$((working + 1))
+    else
+      report warn "$tool: $found --version завершился с ошибкой"
+    fi
+  done
+  if [ "$working" -eq 0 ]; then
+    errors=$((errors + 1))
+    report error 'нет рабочего клиента forge: установите gh или glab'
+  fi
+}
+
+check_python
+check_forge
+
+if [ "$errors" -eq 0 ]; then
+  echo 'Итог: окружение готово.'
+  exit 0
+fi
+echo "Итог: ошибок: $errors."
+exit 1

@@ -1,2 +1,6 @@
 # Upstream OKF files are kept byte-for-byte (see manifest.json there).
 bin/wiki/okf-source/** -whitespace
+
+# cmd needs CRLF to find labels reliably. Keep the bytes as committed so the
+# installer (checkout) and the updater (GitHub tarball) see the same file.
+*.cmd -text whitespace=cr-at-eol
