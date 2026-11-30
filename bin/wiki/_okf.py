@@ -195,6 +195,7 @@ def freshness(page: dict) -> str:
 
 CLASSES = ('🛑', '⚠️', '⚪', '✅🤖', '✅🧐')
 TRUST_CLASS = {'human-reviewed': '✅🧐', 'machine-confirmed': '✅🤖', 'unverified': '⚪'}
+CLASS_STATE = {mark: TRUST[tier] for tier, mark in TRUST_CLASS.items()}
 FOLDED = 5
 DISCLAIMER = '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'
 
@@ -230,7 +231,8 @@ def page_class(page: dict) -> tuple[str, str]:
         return '⚠️', 'draft'
     if page['verified_before_change']:
         return '⚠️', 'проверка до последней правки'
-    return TRUST_CLASS[page['trust']], TRUST[page['trust']]
+    state = TRUST[page['trust']]
+    return TRUST_CLASS[page['trust']], f"{state}, свежая до {page['stale_after']}" if page['stale_after'] else state
 
 
 def label_lines(items: list[tuple[str, str, str]], okf_on: bool) -> list[str]:
@@ -251,8 +253,8 @@ def label_lines(items: list[tuple[str, str, str]], okf_on: bool) -> list[str]:
     header = prefix + ' · '.join([plural(len(items))] + [f'{mark} {len(group)}' for mark, group in groups.items() if group])
     rows = []
     for mark, group in groups.items():
-        if len(group) > FOLDED and mark in ('⚪', '✅🤖', '✅🧐'):
-            rows.append(f'- {mark} {len(group)} — {group[0][2]}')
+        if len(group) > FOLDED and mark in CLASS_STATE:
+            rows.append(f'- {mark} {len(group)} — {CLASS_STATE[mark]}')
             continue
         rows.extend(f'- {mark} {names[path]} — {state}' for path, _, state in group[:FOLDED])
         if len(group) > FOLDED:
@@ -326,13 +328,10 @@ def scan_main() -> int:
             lines.extend(f'    заметка: {note}' for note in page['notes'])
         for item in not_concepts:
             lines.append(f"{item['path']}: не концепция OKF ({item['reason']})")
-        trust = summary['trust']
-        lines.append(f"Итог: страниц {len(pages)}; проверены человеком {trust['human-reviewed']}, "
-                     f"процессом {trust['machine-confirmed']}, не проверены {trust['unverified']}; "
-                     f"устарели {summary['stale']}, deprecated {summary['deprecated']}, "
-                     f"не концепции {len(not_concepts)}.")
         lines.append('```')
-        if any(mark.startswith('✅') for _, mark, _ in items):
+        marks = {mark for _, mark, _ in items}
+        # Рядом с 🛑 читатель и так осторожен; оговорка нужна, когда ярлык выглядит чистым.
+        if marks & {'✅🤖', '✅🧐'} and '🛑' not in marks:
             lines += ['', DISCLAIMER]
         return emit(args, report, lines, 0)
     except (OSError, UnicodeError, ValueError, RuntimeError) as error:

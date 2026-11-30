@@ -157,7 +157,7 @@ class OkfScanTest(CorpusTestCase):
         self.assertEqual([p['path'] for p in data['pages']], ['knowledge/a.md'])
         self.assertEqual(data['summary']['selected'], 1)
         text = self.cli('okf-scan', 'knowledge/a.md').stdout.rstrip().splitlines()
-        self.assertTrue(any(line.startswith('Итог:') for line in text))
+        self.assertFalse(any(line.startswith('Итог:') for line in text))
         self.assertTrue(any(line.startswith('knowledge/a.md [Page]') for line in text))
 
     def test_okf_scan_paths_through_symlinked_project(self):
@@ -282,11 +282,24 @@ class OkfScanLabelTest(CorpusTestCase):
         self.assertEqual(text.splitlines()[:4], [
             '🔍 okf-scan: ✅🧐 telegram проверена человеком', '', '```text',
             'knowledge/telegram.md [Page] проверена человеком, stable, без stale_after'])
-        tail = text.rstrip().splitlines()[-4:]
-        self.assertTrue(tail[0].startswith('Итог: страниц 1;'))
-        self.assertEqual(tail[1:3], ['```', ''])
-        self.assertEqual(tail[3], '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.')
+        self.assertEqual(text.rstrip().splitlines()[4:], [
+            '```', '', '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'])
+        self.assertNotIn('Итог:', text)
         self.assertNotIn('✅ значит', self.text(self.page('plain')))
+
+    def test_disclaimer_is_dropped_next_to_stop_mark(self):
+        clean, draft = self.page('telegram', HUMAN), self.page('vk', 'status: draft\n')
+        stale = self.page('roi', 'stale_after: "2026-06-01"\n')
+        self.assertIn('✅ значит', self.text(clean, draft))
+        self.assertNotIn('✅ значит', self.text(clean, stale))
+
+    def test_future_term_is_named(self):
+        self.assertEqual(self.label(self.page('max', 'stale_after: "2027-06-01"\n')),
+                         '🔍 okf-scan: ⚪ max не проверена, свежая до 2027-06-01')
+        self.assertEqual(self.label(self.page('tg', HUMAN + 'stale_after: "2027-06-01"\n')),
+                         '🔍 okf-scan: ✅🧐 tg проверена человеком, свежая до 2027-06-01')
+        plain = [self.page(f'p{i}', 'stale_after: "2027-06-01"\n' if i == 0 else '') for i in range(6)]
+        self.assertEqual(self.label(*plain), '🔍 okf-scan: 6 статей · ⚪ 6')
 
     def test_several_pages_sorted_by_class_then_path(self):
         paths = [self.page('platforms/telegram', HUMAN), self.page('platforms/bot', AGENT),
