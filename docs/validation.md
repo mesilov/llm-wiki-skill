@@ -206,7 +206,7 @@ frontmatter даёт `M_FRONTMATTER_LAYOUT` вместо невалидного 
 
 ### Автоматические проверки
 
-- `python3 -m unittest discover -s tests -t .` — 255 тестов после merge `dev`, 1 пропуск, без ошибок.
+- `python3 -m unittest discover -s tests -t .` — 258 тестов после merge `dev`, 1 пропуск, без ошибок. У навыка есть `agents/openai.yaml`; установка ставит пять таких файлов.
 - `git diff --check` относительно `origin/dev` — без находок.
 - Пять SKILL.md прошли `skill-creator/scripts/quick_validate.py`.
   `wiki-research` занимает 40 строк и ссылается только на ресурсы набора.
