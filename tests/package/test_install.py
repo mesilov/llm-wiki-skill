@@ -86,8 +86,8 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 manifest = json.loads((self.root / 'skill-version.json').read_text())
                 self.assertEqual(manifest['repository'], 'mesilov/llm-wiki-skill')
-                self.assertEqual(len(list((self.root / '.agents/skills').glob('*/SKILL.md'))), 4)
-                self.assertEqual(len(list((self.root / '.agents/skills').glob('*/agents/openai.yaml'))), 4)
+                self.assertEqual(len(list((self.root / '.agents/skills').glob('*/SKILL.md'))), 5)
+                self.assertEqual(len(list((self.root / '.agents/skills').glob('*/agents/openai.yaml'))), 5)
                 self.assertIn('.agents/skills/wiki-query/agents/openai.yaml', manifest['files'])
                 for name, digest in manifest['files'].items():
                     path = self.root / name
@@ -95,7 +95,8 @@ class InstallTest(unittest.TestCase):
                     self.assertEqual(path.stat().st_mode & 0o7777, manifest['modes'][name])
                 self.assertFalse((self.root / 'wiki.config.json').exists())
                 self.assertFalse((self.root / 'AGENTS.md').exists())
-        self.assertTrue((self.root / '.claude/skills/wiki-query').is_symlink())
+        for name in ('wiki-query', 'wiki-research'):
+            self.assertTrue((self.root / '.claude/skills' / name).is_symlink())
 
     def test_preflight_conflict_does_not_partially_install(self):
         (self.root / 'knowledge').mkdir()

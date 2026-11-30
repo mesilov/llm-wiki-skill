@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint')
+SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint', 'wiki-research')
 FIELDS = ('display_name', 'short_description', 'default_prompt')
 LINE = re.compile(r'  ([a-z_]+): "([^"\\]*)"')
 

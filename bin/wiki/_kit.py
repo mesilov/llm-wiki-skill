@@ -8,7 +8,7 @@ import stat
 import subprocess
 from pathlib import Path, PurePosixPath
 
-SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint')
+SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint', 'wiki-research')
 MANIFEST = 'skill-version.json'
 REPOSITORY = 'mesilov/llm-wiki-skill'
 
