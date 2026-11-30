@@ -307,7 +307,9 @@ def scan_main() -> int:
         items = [(page['path'], *page_class(page)) for page in pages]
         items += [(item['path'], '⚠️', 'вне OKF') for item in not_concepts]
         seen = {item[0] for item in items}
-        items += [(path, '⚠️', 'нет в выводе') for path in sorted((selected or set()) - seen)]
+        # index.md и log.md ниже корня — навигация и журнал (SPEC OKF §8, §9), scan.py их не описывает.
+        items += [(path, '⚠️', 'нет в выводе') for path in sorted((selected or set()) - seen)
+                  if Path(path).name not in ('index.md', 'log.md')]
         label = label_lines(items, version is not None)
         report = {'okf_version': upstream.get('okf_version'), 'now': upstream.get('now'),
                   'label': '\n'.join(label), 'pages': pages, 'not_concepts': not_concepts, 'summary': summary,

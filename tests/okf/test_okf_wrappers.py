@@ -268,8 +268,14 @@ class OkfScanLabelTest(CorpusTestCase):
     def test_non_concept_and_missing_page(self):
         self.write('knowledge/plain.md', '# Plain\n')
         self.assertEqual(self.label('knowledge/plain.md'), '🔍 okf-scan: ⚠️ plain вне OKF')
+
+    def test_nested_index_and_log_are_not_articles(self):
+        self.write('knowledge/topic/index.md', '# Раздел\n')
         self.write('knowledge/topic/log.md', '# Журнал\n')
-        self.assertEqual(self.label('knowledge/topic/log.md'), '🔍 okf-scan: ⚠️ log нет в выводе')
+        page = self.page('topic/telegram', HUMAN)
+        self.assertEqual(self.label(page, 'knowledge/topic/index.md', 'knowledge/topic/log.md'),
+                         '🔍 okf-scan: ✅🧐 telegram проверена человеком')
+        self.assertEqual(self.label('knowledge/topic/index.md'), '🔍 okf-scan: 0 статей')
 
     def test_output_is_ready_markdown(self):
         text = self.text(self.page('telegram', HUMAN))
@@ -288,9 +294,8 @@ class OkfScanLabelTest(CorpusTestCase):
                  self.page('analytics/roi', HUMAN + 'stale_after: "2026-06-01"\n'),
                  self.page('vk', 'status: draft\n')]
         self.assertEqual(self.label(*paths).splitlines(), [
-            '🔍 okf-scan: 6 статей · 🛑 1 · ⚠️ 2 · ⚪ 1 · ✅🤖 1 · ✅🧐 1', '',
+            '🔍 okf-scan: 5 статей · 🛑 1 · ⚠️ 1 · ⚪ 1 · ✅🤖 1 · ✅🧐 1', '',
             '- 🛑 roi — устарела с 2026-06-01',
-            '- ⚠️ analytics/index — нет в выводе',
             '- ⚠️ vk — draft',
             '- ⚪ dzen — не проверена',
             '- ✅🤖 bot — подтверждена процессом',
