@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import unquote
 
-from _core import (WikiError, discover_repository, link_destinations_in_text, relative_path,
+from _core import (WikiError, discover_repository, real_parent, link_destinations_in_text, relative_path,
                    resolve_link, without_code_lines)
 from _frontmatter import FrontmatterError, scan_okf_version, split_frontmatter
 
@@ -76,7 +76,7 @@ def knowledge_pages(root: Path, paths: list[Path] | None) -> list[Path]:
     if paths:
         candidates = []
         for path in paths:
-            absolute = path.absolute()
+            absolute = real_parent(path)
             relative = relative_path(absolute, root)
             if relative == 'raw' or relative.startswith('raw/'):
                 raise WikiError(f'{path}: единицы raw проверяет bin/wiki/raw-lint')
@@ -84,6 +84,8 @@ def knowledge_pages(root: Path, paths: list[Path] | None) -> list[Path]:
                 raise WikiError(f'Нет пути: {path}')
             if not (relative == 'knowledge' or relative.startswith('knowledge/')):
                 raise WikiError(f'Путь вне knowledge/: {path}')
+            if absolute.is_file() and absolute.suffix != '.md':
+                raise WikiError(f'Не страница Markdown (.md): {path}')
             candidates.extend(sorted(absolute.rglob('*.md')) if absolute.is_dir() else [absolute])
     else:
         candidates = sorted(knowledge.rglob('*.md'))

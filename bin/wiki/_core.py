@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import os
+
 import re
 
 import sys
@@ -70,6 +72,13 @@ def relative_path(path: Path, root: Path) -> str:
         return path.absolute().relative_to(root.absolute()).as_posix()
     except ValueError:
         return path.as_posix()
+
+def real_parent(path: Path) -> Path:
+    """Absolute `path` with symlinked directories resolved, to compare with a resolved root.
+
+    The last part is kept, so a symlinked file is still seen as itself."""
+    absolute = Path(os.path.normpath(path.absolute()))
+    return Path(os.path.realpath(absolute.parent)) / absolute.name
 
 def is_within(path: Path, root: Path) -> bool:
     try:

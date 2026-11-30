@@ -145,6 +145,8 @@ bin/wiki/migrate
 | `M_FRONTMATTER` | frontmatter не разбирается или повторяет ключ |
 | `M_RESERVED_FRONTMATTER` | frontmatter во вложенном `index.md` или в любом `log.md` |
 | `M_LOG_HEADING` | заголовок `## ` в журнале без даты, в том числе внутри блока кода |
+| `M_LOG_FENCE` | блок кода в журнале не закрыт до конца файла |
+| `M_OKF_VERSION` | в корневом `index.md` есть `okf_version`, но пустой или не одной строкой вида `okf_version: "0.3"` |
 | `M_RAW_SOURCE` | многострочный `source` в единице raw (только с `--raw`) |
 | `M_ENCODING` | файл `.md` не в UTF-8 |
 | `M_SYMLINK` | `.md` — символическая ссылка |

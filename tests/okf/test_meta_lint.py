@@ -1,5 +1,6 @@
 import json
 import unittest
+from pathlib import Path
 
 from tests.okf.support import CorpusTestCase, okf_corpus, requires_yaml, run_without_yaml, snapshot
 
@@ -136,6 +137,22 @@ class MetaLintTest(CorpusTestCase):
         self.assertEqual(data['checked'], ['knowledge/topic/b.md'])
         data = self.report('knowledge/c.md')
         self.assertEqual(data['checked'], ['knowledge/c.md'])
+
+    def test_paths_through_symlinked_project(self):
+        link = Path(self.temp.name) / 'link'
+        link.symlink_to(self.root, target_is_directory=True)
+        result = self.cli('meta-lint', '--json', '--project', str(link), str(link / 'knowledge/a.md'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)['checked'], ['knowledge/a.md'])
+        result = self.cli('meta-lint', '--project', str(link), str(link / UNIT))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('raw-lint', result.stderr)
+
+    def test_non_markdown_path_exit_2(self):
+        self.write('knowledge/notes.txt', 'текст\n')
+        result = self.cli('meta-lint', 'knowledge/notes.txt')
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn('knowledge/notes.txt', result.stderr)
 
     def test_raw_path_exit_2_points_to_raw_lint(self):
         result = self.cli('meta-lint', UNIT)

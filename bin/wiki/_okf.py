@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from _core import WikiError, discover_repository, relative_path
+from _core import WikiError, discover_repository, real_parent, relative_path
 from _frontmatter import scan_okf_version
 
 SOURCE = Path(__file__).resolve().parent / 'okf-source'
@@ -155,7 +155,7 @@ def freshness(page: dict) -> str:
 def requested_paths(root: Path, paths: list[Path]) -> set[str]:
     selected = set()
     for path in paths:
-        absolute = path.absolute()
+        absolute = real_parent(path)
         if not absolute.is_file():
             raise WikiError(f'Нет файла: {path}')
         relative = relative_path(absolute, root)

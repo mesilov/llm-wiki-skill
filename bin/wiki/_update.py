@@ -271,8 +271,19 @@ def print_check(result: dict) -> None:
         print('Установлена актуальная версия выбранного канала.')
 
 
-def offer_migration(root: Path) -> None:
-    """Show the migration plan in a terminal and migrate only after consent."""
+def offer_migration(root: Path, code: int) -> int:
+    """Show the migration plan in a terminal and migrate only after consent.
+
+    Returns the update's exit `code`, or 2 if the migration itself failed."""
+    try:
+        migration_dialog(root)
+    except (ValueError, OSError, EOFError) as error:
+        print(f'Ошибка миграции: {error}', file=sys.stderr)
+        return 2
+    return code
+
+
+def migration_dialog(root: Path) -> None:
     try:
         import yaml  # noqa: F401
     except ImportError:
@@ -339,9 +350,7 @@ def main(argv=None) -> int:
         if args.check:
             return 1 if changed else 0
         if not changed and not args.force:
-            if hint and interactive:
-                offer_migration(root)
-            return 0
+            return offer_migration(root, 0) if hint and interactive else 0
         if not (args.force or args.yes) and not sys.stdin.isatty():
             print('Без терминала обновление не выполняется. Для обновления без диалога используйте --yes; локальные правки защищены.')
             return 1
@@ -353,14 +362,12 @@ def main(argv=None) -> int:
             answer = input('Обновить комплект? [y/N]: ').strip().casefold()
             if answer not in {'y', 'yes', 'д', 'да'}:
                 print('Обновление отменено.')
-                return 1
+                return offer_migration(root, 1) if hint and interactive else 1
         backup = apply_update(root, changes, originals, metadata)
         if backup:
             print('Резервная копия: ' + str(backup.relative_to(root)))
         print('Комплект обновлён: ' + available['commit'])
-        if hint and interactive:
-            offer_migration(root)
-        return 0
+        return offer_migration(root, 0) if hint and interactive else 0
     except (ValueError, OSError, URLError, tarfile.TarError, EOFError) as error:
         print(f'Ошибка обновления: {error}', file=sys.stderr)
         return 2

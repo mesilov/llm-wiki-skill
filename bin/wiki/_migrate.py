@@ -133,12 +133,17 @@ def starts_with_frontmatter(lines: list[str]) -> bool:
 
 def fenced_flags(lines: list[str]) -> list[bool]:
     """True for lines inside or delimiting a fenced code block."""
-    flags, fence = [], None
-    for line in lines:
+    return fence_state(lines)[0]
+
+
+def fence_state(lines: list[str]) -> tuple[list[bool], int | None]:
+    """Fenced-line flags and the index of the opening line of an unclosed fence, if any."""
+    flags, fence, opened = [], None, None
+    for index, line in enumerate(lines):
         match = FENCE_RE.match(line)
         if fence is None:
             if match:
-                fence = match.group(1)
+                fence, opened = match.group(1), index
                 flags.append(True)
                 continue
             flags.append(False)
@@ -147,7 +152,7 @@ def fenced_flags(lines: list[str]) -> list[bool]:
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
                     and not line.strip()[len(match.group(1)):].strip():
                 fence = None
-    return flags
+    return flags, (opened if fence is not None else None)
 
 
 def valid_date(value: str) -> bool:
@@ -265,10 +270,11 @@ class Planner:
         front = self.frontmatter(path, text.render(text.lines))
         if front is None:
             return
-        if front.present and front.data.get('okf_version') not in (None, '', []):
-            return
+        if scan_okf_version(self.root) is not None:
+            return  # The same signal every command uses to switch OKF mode on.
         if front.present and 'okf_version' in front.data:
-            self.plan.notes.append(f'{relative(self.root, path)}: пустой okf_version; заполните вручную')
+            self.block(path, 1, 'M_OKF_VERSION', 'okf_version пуст или записан в форме, которую команды набора '
+                       f'не распознают; запишите одной строкой okf_version: "{OKF_VERSION}"')
             return
         lines = front_insert(text, [f'okf_version: "{OKF_VERSION}"'])
         self.change(path, 'modify', [f'добавить okf_version: "{OKF_VERSION}"'], text.render(lines), mode,
@@ -330,7 +336,11 @@ class Planner:
         if starts_with_frontmatter(lines):
             self.block(path, 1, 'M_RESERVED_FRONTMATTER', 'у log.md не может быть frontmatter (SPEC §9)')
             return
-        fenced = fenced_flags(lines)
+        fenced, unclosed = fence_state(lines)
+        if unclosed is not None:
+            # Every later heading would look like code, and the entries would be dropped as an example.
+            self.block(path, unclosed + 1, 'M_LOG_FENCE', 'блок кода не закрыт до конца журнала')
+            return
         first = next((i for i, line in enumerate(lines) if line.startswith('## ') and not fenced[i]), len(lines))
         blocked = False
         for number, line in enumerate(lines, start=1):
@@ -405,11 +415,15 @@ class Planner:
                 i = j
             else:
                 i += 1
-        result = []
+        result, dropped = [], False
         for i, line in enumerate(lines):
-            if i in drop or (not line.strip() and result and not result[-1].strip()):
+            if i in drop:
+                dropped = True
                 continue
+            if dropped and not line.strip() and result and not result[-1].strip():
+                continue  # Keep a single blank line where the example was.
             result.append(line)
+            dropped = dropped and not line.strip()
         if drop:
             changes.append('удалён пример формата записи')
         for start in range(len(result)):

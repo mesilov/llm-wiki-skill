@@ -53,6 +53,27 @@ class UpdateOkfTest(base.UpdateTest):
         self.assertIn('Миграция не выполнена', output)
         self.assertEqual(corpus(self.root), before)
 
+    @requires_yaml
+    def test_declined_update_still_offers_migration(self):
+        before = corpus(self.root)
+        code, output, error = self.run_update(answer='нет\nнет\n')
+        self.assertEqual(code, 1, error)
+        self.assertIn('Обновление отменено', output)
+        self.assertIn('План миграции', output)
+        self.assertIn('Миграция не выполнена', output)
+        self.assertEqual(corpus(self.root), before)
+        self.assertEqual(json.loads(self.manifest.read_text())['commit'], base.OLD)
+
+    @requires_yaml
+    def test_migration_error_is_not_reported_as_update_error(self):
+        with patch.object(self.updater, 'apply_migration', side_effect=OSError('нет доступа')):
+            code, output, error = self.run_update(answer='да\nда\n')
+        self.assertEqual(code, 2)
+        self.assertIn('Комплект обновлён', output)
+        self.assertIn('Ошибка миграции: нет доступа', error)
+        self.assertNotIn('Ошибка обновления', error)
+        self.assertEqual(json.loads(self.manifest.read_text())['commit'], base.NEW)
+
     def test_yes_and_force_do_not_migrate(self):
         for flag in ('--yes', '--force'):
             with self.subTest(flag=flag):

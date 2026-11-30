@@ -182,6 +182,33 @@ class MigrateTest(CorpusTestCase):
         blocker = self.plan(code=1)['blockers'][0]
         self.assertEqual((blocker['code'], blocker['line']), ('M_LOG_HEADING', 6))
 
+    def test_unclosed_fence_in_log_is_blocker(self):
+        log = '# Журнал\n\n```markdown\n## 2026-01-01 — пример\n\n## 2026-02-01\n\nЗапись A\n'
+        self.write('knowledge/log.md', log)
+        data = self.migrate(code=1)
+        blockers = {(b['code'], b['path'], b['line']) for b in data['blockers']}
+        self.assertIn(('M_LOG_FENCE', 'knowledge/log.md', 3), blockers)
+        self.assertEqual(self.read('knowledge/log.md'), log)
+        self.assertFalse((self.root / BACKUPS).exists())
+
+    def test_log_preamble_blank_lines_kept_without_example(self):
+        preamble = '# Журнал\n\nСвой текст.\n\n\n```text\nстрока\n\n\nстрока\n```\n'
+        self.write('knowledge/log.md', preamble + '\n## 2026-11-01\n\nА.\n\n## 2026-11-05\n\nБ.\n')
+        self.migrate()
+        self.assertEqual(self.read('knowledge/log.md'),
+                         preamble + '\n## 2026-11-05\n\nБ.\n\n## 2026-11-01\n\nА.\n')
+
+    def test_unrecognised_okf_version_is_blocker(self):
+        for value in ('okf_version: ""\n', 'okf_version:\n', 'okf_version : "0.3"\n',
+                      'okf_version: >-\n  0.3\n'):
+            with self.subTest(value=value):
+                self.write('index.md', '---\n' + value + '---\n# Wiki\n')
+                before = snapshot(self.root)
+                data = self.migrate(code=1)
+                self.assertIn(('M_OKF_VERSION', 'index.md'), {(b['code'], b['path']) for b in data['blockers']})
+                self.assertEqual(snapshot(self.root), before)
+                self.assertFalse((self.root / BACKUPS).exists())
+
     def test_raw_attachment_log_is_blocker_without_raw_flag(self):
         self.write('raw/2026-11-01-source/log.md', '# Чужой журнал\n\n## Version 1.0\n')
         self.write('raw/2026-11-01-source/index.md', '---\ntitle: x\n---\n')

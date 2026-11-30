@@ -2,6 +2,7 @@ import hashlib
 import json
 import sys
 import unittest
+from pathlib import Path
 
 from tests.okf.support import (BIN, CorpusTestCase, okf_corpus, requires_yaml, run_without_yaml,
                                snapshot)
@@ -119,6 +120,13 @@ class OkfScanTest(CorpusTestCase):
         text = self.cli('okf-scan', 'knowledge/a.md').stdout.rstrip().splitlines()
         self.assertTrue(text[-1].startswith('Итог:'))
         self.assertTrue(any(line.startswith('knowledge/a.md [Page]') for line in text))
+
+    def test_okf_scan_paths_through_symlinked_project(self):
+        okf_corpus(self.root)
+        link = Path(self.temp.name) / 'link'
+        link.symlink_to(self.root, target_is_directory=True)
+        data = self.scan('--project', str(link), str(link / 'knowledge/a.md'))
+        self.assertEqual([p['path'] for p in data['pages']], ['knowledge/a.md'])
 
     def test_okf_scan_rejects_bad_paths(self):
         okf_corpus(self.root)
