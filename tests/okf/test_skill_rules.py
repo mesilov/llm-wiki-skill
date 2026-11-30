@@ -15,7 +15,8 @@ class SkillRulesTest(unittest.TestCase):
     def setUp(self):
         self.contract = read(REFS / 'contract.md')
         self.skills = {name: read(SKILLS / name / 'SKILL.md')
-                       for name in ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint')}
+                       for name in ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint',
+                                    'wiki-research')}
 
     def test_contract_defines_okf_mode_and_profile(self):
         for text in ('## Режим OKF', 'okf_version', '`type`', '`description`', '`sources`',
@@ -31,7 +32,7 @@ class SkillRulesTest(unittest.TestCase):
         self.assertIn('agent:<навык>', self.contract)
         self.assertIn('date -u +%Y-%m-%dT%H:%M:%SZ', self.contract)
         self.assertIn('Форматирование и починка ссылок `generated.at` не меняют', self.contract)
-        for name in ('wiki-ingest', 'wiki-update'):
+        for name in ('wiki-ingest', 'wiki-update', 'wiki-research'):
             self.assertIn('`generated`', self.skills[name], name)
 
     def test_verified_actor_rule(self):
@@ -54,6 +55,11 @@ class SkillRulesTest(unittest.TestCase):
         for text in ('bin/wiki/okf-scan', 'status: deprecated', 'superseded_by', 'stale_after',
                      'не проверена', 'метаданные не проверены', 'Устаревшее не значит ложное'):
             self.assertIn(text, query)
+
+    def test_research_checks_okf_after_write(self):
+        research = self.skills['wiki-research']
+        for text in ('`sources`', '[^id]', '`verified`', '`stale_after`', 'okf-lint', 'meta-lint'):
+            self.assertIn(text, research)
 
     def test_update_uses_deprecation_for_redirects(self):
         self.assertIn('status: deprecated', self.skills['wiki-update'])

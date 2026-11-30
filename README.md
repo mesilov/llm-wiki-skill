@@ -8,6 +8,7 @@
 | [wiki-ingest](skills/wiki-ingest/SKILL.md) | Сохраняет источник и дополняет связанные страницы |
 | [wiki-update](skills/wiki-update/SKILL.md) | Уточняет и перестраивает существующие страницы |
 | [wiki-lint](skills/wiki-lint/SKILL.md) | Проверяет структуру и содержание wiki |
+| [wiki-research](skills/wiki-research/SKILL.md) | Ищет источники по вопросу и сохраняет их вместе с ответом |
 
 ## Установка
 
