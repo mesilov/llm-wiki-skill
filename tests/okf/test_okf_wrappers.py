@@ -4,8 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests.okf.support import (BIN, CorpusTestCase, okf_corpus, requires_yaml, run_without_yaml,
-                               snapshot)
+from tests.okf.support import (BIN, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
+                               run_without_yaml, snapshot)
 
 sys.path.insert(0, str(BIN))
 import _okf  # noqa: E402
@@ -36,14 +36,36 @@ class UpstreamTest(unittest.TestCase):
 
 @requires_yaml
 class OkfLintTest(CorpusTestCase):
-    def test_okf_lint_requires_okf_version(self):
-        self.write('knowledge/index.md', '# Wiki\n')
-        result = self.cli('okf-lint')
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn('bin/wiki/migrate', result.stderr)
+    def test_okf_lint_without_okf_version_checks_reserved_files(self):
+        legacy_corpus(self.root)
         result = self.cli('okf-lint', '--json')
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('bin/wiki/migrate', json.loads(result.stdout)['error'])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('bin/wiki/migrate', result.stderr)
+        data = json.loads(result.stdout)
+        self.assertIsNone(data['okf_version'])
+        self.assertEqual([(f['code'], f['severity']) for f in data['findings']], [('W125', 'warning')])
+        self.assertTrue(any('выключен' in note for note in data['limitations']))
+        front = '---\ntitle: x\n---\n'
+        self.write('knowledge/topic/index.md', front + '# Тема\n')
+        self.write('knowledge/log.md', front + '# Журнал\n')
+        result = self.cli('okf-lint', '--json')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        found = {(f['code'], f['path']) for f in json.loads(result.stdout)['findings']}
+        self.assertEqual(found, {('W125', '.'), ('E004', 'knowledge/topic/index.md'),
+                                 ('E006', 'knowledge/log.md')})
+        text = self.cli('okf-lint')
+        self.assertIn('ПРЕДУПРЕЖДЕНИЕ W125', text.stdout)
+        self.assertIn('ОШИБКА E004 knowledge/topic/index.md:1', text.stdout)
+
+    def test_okf_lint_reports_w125_for_every_way_the_mode_is_off(self):
+        self.write('knowledge/index.md', '# Wiki\n')
+        for name, index in (('no frontmatter', '# Wiki\n'), ('no key', '---\ntitle: x\n---\n# Wiki\n'),
+                            ('not a scalar', '---\nokf_version: ["0.3"]\n---\n# Wiki\n'),
+                            ('broken yaml', '---\ntitle: [\n---\n# Wiki\n')):
+            with self.subTest(name=name):
+                self.write('index.md', index)
+                data = json.loads(self.cli('okf-lint', '--json').stdout)
+                self.assertEqual([f['code'] for f in data['findings']], ['W125'], data)
 
     def test_okf_lint_clean_corpus(self):
         okf_corpus(self.root)

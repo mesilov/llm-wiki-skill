@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Frontmatter в зарезервированных файлах
+  ([issue #29](https://github.com/mesilov/llm-wiki-skill/issues/29)).
+  - `bin/wiki/lint` сообщает ошибки `E_INDEX_FRONTMATTER` — frontmatter в
+    `index.md` внутри `knowledge/` (SPEC OKF §8) — и `E_LOG_FRONTMATTER` —
+    frontmatter в `log.md` (§9). Проверка идёт в обоих режимах и без PyYAML.
+    Корневому `index.md` frontmatter разрешён; вложения `raw/` не проверяются.
+    Действие при обновлении: `lint` на корпусе с таким нарушением теперь
+    завершается с кодом 1. Уберите frontmatter из названных файлов.
+  - `bin/wiki/okf-lint` без `okf_version` в корневом `index.md` больше не
+    завершается с кодом 2. Он предупреждает `W125` и проверяет только
+    зарезервированные файлы (`E004`, `E006`); формат страниц до миграции не
+    проверяется. Код выхода — 1 при ошибках, иначе 0. Замечание о выключенном
+    режиме выводится в stderr.
+
 - Защита wiki от раздувания
   ([issue #17](https://github.com/mesilov/llm-wiki-skill/issues/17)).
   - `wiki-ingest` и `wiki-update` перед правкой называют, что нового или

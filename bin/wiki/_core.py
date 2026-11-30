@@ -17,7 +17,7 @@ from pathlib import Path
 
 from urllib.parse import unquote, urlsplit
 
-from _frontmatter import scan_okf_version, scan_scalar
+from _frontmatter import scan_okf_version, scan_scalar, starts_with_frontmatter
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
 
@@ -508,8 +508,34 @@ def page_sizes(root: Path, files: list[Path]) -> list[tuple[str, int]]:
     return sorted(sizes, key=lambda item: (-item[1], item[0]))
 
 
+def reserved_frontmatter_findings(root: Path) -> list[Finding]:
+    """Frontmatter в зарезервированных файлах пучка: SPEC OKF §8 и §9.
+
+    Пучок — корневые index.md и log.md и страницы knowledge/; вложения raw/ в него не входят.
+    Правило не зависит от okf_version, поэтому проверяется и в выключенном режиме."""
+    findings = []
+    for path in markdown_files(root, okf=True):
+        parts = path.relative_to(root).parts
+        if path.name not in ('index.md', 'log.md') or any(part.startswith('.') for part in parts):
+            continue
+        if not (len(parts) == 1 or parts[0] == 'knowledge'):
+            continue
+        if path.name == 'index.md' and len(parts) == 1:
+            continue  # Корневому index.md frontmatter разрешён (§8.1).
+        if not starts_with_frontmatter(path.read_text(encoding='utf-8')):
+            continue
+        if path.name == 'index.md':
+            findings.append(Finding('error', 'E_INDEX_FRONTMATTER', path,
+                                    'у index.md ниже корня пучка не может быть frontmatter (SPEC OKF §8)', 1))
+        else:
+            findings.append(Finding('error', 'E_LOG_FRONTMATTER', path,
+                                    'у log.md не может быть frontmatter (SPEC OKF §9)', 1))
+    return findings
+
+
 def lint_findings(root: Path, *, okf: bool = False) -> list[Finding]:
     findings = link_findings(root, okf=okf)
+    findings.extend(reserved_frontmatter_findings(root))
     index = root / 'knowledge/index.md'
     if not index.is_file():
         findings.append(Finding('error', 'E_INDEX_MISSING', index, 'Нет входной страницы knowledge/index.md'))

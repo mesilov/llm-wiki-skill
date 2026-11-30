@@ -14,7 +14,9 @@ license: MIT
    Для большой wiki назови проверенную выборку; не объявляй её полной проверкой.
 2. Если структура поддерживается, запусти `bin/wiki/lint --dry-run`;
    для источников — `bin/wiki/raw-lint [пути-единиц] --json`. При необходимости
-   используй `status`, `find-orphans` и `affected`. В режиме OKF запусти
+   используй `status`, `find-orphans` и `affected`. `lint` в любом режиме
+   сообщает frontmatter в зарезервированных файлах: `E_INDEX_FRONTMATTER` —
+   `index.md` внутри `knowledge/`, `E_LOG_FRONTMATTER` — `log.md`. В режиме OKF запусти
    `bin/wiki/okf-lint` (формат OKF) и `bin/wiki/meta-lint` (полнота профиля
    метаданных); им нужен PyYAML. Все эти команды только читают.
    Находки `meta-lint` — список работы. Не заполняй `verified` и

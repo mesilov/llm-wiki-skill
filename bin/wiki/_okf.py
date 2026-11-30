@@ -27,6 +27,7 @@ SCRIPTS = {
     'scan.py': SOURCE / 'skills/okf-consume/scripts/scan.py',
 }
 MIGRATE_HINT = 'режим OKF выключен: в корневом index.md нет okf_version; план перевода — bin/wiki/migrate'
+MODE_OFF_CODES = {'W125', 'E004', 'E006'}  # Не зависят от объявленной версии.
 LABELS = {'error': 'ОШИБКА', 'warning': 'ПРЕДУПРЕЖДЕНИЕ', 'info': 'СВЕДЕНИЕ'}
 TRUST = {'human-reviewed': 'проверена человеком', 'machine-confirmed': 'подтверждена процессом',
          'unverified': 'не проверена'}
@@ -153,23 +154,34 @@ def lint_main() -> int:
     try:
         require_yaml('okf-lint')
         root = discover_repository(args.project)
-        if scan_okf_version(root) is None:
-            raise WikiError(MIGRATE_HINT)
+        mode_off = scan_okf_version(root) is None
+        if mode_off:
+            print(f'Замечание: {MIGRATE_HINT}', file=sys.stderr)
         upstream = run_upstream('validate.py', root, ['--now', args.now] if args.now else [])
         findings, filtered = [], 0
         for item in upstream.get('findings', []):
             if not in_scope(item.get('path', '')):
                 filtered += 1
                 continue
+            if mode_off and item['code'] not in MODE_OFF_CODES:
+                continue  # До миграции страницы не обязаны соответствовать OKF.
             findings.append({'severity': item['level'], 'code': item['code'], 'path': item['path'],
                              'line': item.get('line'), 'message': item['message']})
+        if mode_off and not any(f['code'] == 'W125' for f in findings):
+            # validate.py молчит о версии, когда frontmatter корневого index.md не разбирается.
+            findings.insert(0, {'severity': 'warning', 'code': 'W125', 'path': 'index.md', 'line': 1,
+                                'message': 'add okf_version: "0.3" to the root index.md (section 8.1)'})
         counts = {level: sum(f['severity'] == level for f in findings) for level in LABELS}
-        report = {'okf_version': upstream.get('okf_version'), 'findings': findings,
+        limitations = ['Проверены форма frontmatter, зарезервированные файлы и разрешение путей; '
+                       'смысл, достоверность и обоснованность дат не проверены.',
+                       'Сообщения validate.py приведены без перевода.']
+        if mode_off:
+            limitations[0] = ('Режим OKF выключен: проверено только отсутствие frontmatter в зарезервированных '
+                              'файлах (E004, E006); формат страниц не проверен.')
+        report = {'okf_version': None if mode_off else upstream.get('okf_version'), 'findings': findings,
                   'errors': counts['error'], 'warnings': counts['warning'], 'info': counts['info'],
                   'files_checked': len(page_files(root)), 'filtered': filtered,
-                  'limitations': ['Проверены форма frontmatter, зарезервированные файлы и разрешение путей; '
-                                  'смысл, достоверность и обоснованность дат не проверены.',
-                                  'Сообщения validate.py приведены без перевода.']}
+                  'limitations': limitations}
         lines = []
         for f in findings:
             location = f"{f['path']}:{f['line']}" if f['line'] else f['path']
