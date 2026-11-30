@@ -1,0 +1,50 @@
+name: tests
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  doctor:
+    name: doctor (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stubbed environments
+        run: python -m unittest tests.wiki_harness.test_doctor -v
+      - name: Runner environment (POSIX)
+        if: runner.os != 'Windows'
+        run: bin/wiki/doctor
+      - name: Runner environment (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: bin\wiki\doctor.cmd
+
+  suite:
+    name: suite (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # OKF tests compare with released commits (git show / git archive).
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r bin/wiki/requirements.txt
+      - run: python -m unittest discover -s tests -t .

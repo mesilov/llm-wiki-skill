@@ -29,6 +29,16 @@ git clone --branch v0.2.0 https://github.com/mesilov/llm-wiki-skill.git
 python3 llm-wiki-skill/scripts/install.py /path/to/project --init-wiki --channel release
 ```
 
+## Самодиагностика
+
+Проверьте окружение из проекта, куда установлен комплект:
+
+```bash
+bin/wiki/doctor
+```
+
+На Windows: `bin\wiki\doctor.cmd`. Команда проверяет, что есть Python 3.10+ и хотя бы один рабочий клиент forge: `gh` или `glab`. Сама она не зависит от Python, поэтому сообщит и о его отсутствии. Код выхода: 0 — окружение готово, 1 — есть ошибки. Doctor ничего не записывает, не обращается к сети и не проверяет авторизацию. Работает на Linux, macOS и Windows. Если есть только `python`, а `python3` нет, запускайте команды как `python bin/wiki/<команда>`.
+
 ## Проверка wiki
 
 Запустите из проекта, куда установлен комплект.
