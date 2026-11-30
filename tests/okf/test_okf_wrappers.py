@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests.okf.support import (BIN, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
+from tests.okf.support import (BIN, OKF_INDEX, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
                                run_without_yaml, snapshot)
 
 sys.path.insert(0, str(BIN))
@@ -178,9 +178,7 @@ class OkfScanTest(CorpusTestCase):
         data = self.scan('knowledge/a.md')
         self.assertEqual([p['path'] for p in data['pages']], ['knowledge/a.md'])
         self.assertEqual(data['summary']['selected'], 1)
-        text = self.cli('okf-scan', 'knowledge/a.md').stdout.rstrip().splitlines()
-        self.assertTrue(text[-1].startswith('Итог:'))
-        self.assertTrue(any(line.startswith('knowledge/a.md [Page]') for line in text))
+        self.assertEqual(self.cli('okf-scan', 'knowledge/a.md').stdout, '🔍 okf-scan: ⚪ a не проверена\n')
 
     def test_okf_scan_paths_through_symlinked_project(self):
         okf_corpus(self.root)
@@ -222,7 +220,7 @@ class OkfScanTest(CorpusTestCase):
         self.assertEqual(pages['knowledge/old.md']['replacement'], 'knowledge/b.md')
         self.assertFalse(pages['knowledge/old.md']['current'])
         text = self.cli('okf-scan', '--now', '2026-12-01T00:00:00Z').stdout
-        self.assertIn('knowledge/b.md', text.split('заменена')[1])
+        self.assertIn('- 🛑 old — deprecated, замена → b', text)
 
     def test_okf_scan_rewritten_after_review_is_unverified(self):
         okf_corpus(self.root)
@@ -239,6 +237,155 @@ class OkfScanTest(CorpusTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(json.loads(result.stdout)['okf_version'])
         self.assertIn('bin/wiki/migrate', result.stderr)
+
+
+PAGE = '---\ntype: Page\n{}---\n'
+HUMAN = 'verified: {by: "human:x", at: "2026-11-22T09:00:00Z"}\n'
+AGENT = 'verified: {by: "agent:check", at: "2026-11-22T09:00:00Z"}\n'
+NOW = ('--now', '2026-12-01T00:00:00Z')
+
+
+@requires_yaml
+class OkfScanLabelTest(CorpusTestCase):
+    def setUp(self):
+        super().setUp()
+        self.write('index.md', OKF_INDEX)
+
+    def page(self, name, fields=''):
+        self.write(f'knowledge/{name}.md', PAGE.format(fields))
+        return f'knowledge/{name}.md'
+
+    def text(self, *args):
+        result = self.cli('okf-scan', *NOW, *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def label(self, *args):
+        return self.text(*args).rstrip('\n').split('\n\n```text\n')[0].split('\n\n✅ значит')[0]
+
+    def test_single_page_states(self):
+        cases = {
+            'human': (HUMAN, '✅🧐 human проверена человеком'),
+            'agent': (AGENT, '✅🤖 agent подтверждена процессом'),
+            'plain': ('', '⚪ plain не проверена'),
+            'draft': (HUMAN + 'status: draft\n', '⚠️ draft draft'),
+            'rewritten': (HUMAN + 'generated: {by: "agent:x", at: "2026-11-23T09:00:00Z"}\n',
+                          '⚠️ rewritten проверка до последней правки'),
+            'stale': (HUMAN + 'stale_after: "2026-06-01"\n', '🛑 stale устарела с 2026-06-01'),
+            'malformed': ('stale_after: "скоро"\n', '🛑 malformed срок не читается'),
+            'odd': ('status: archived\n', '🛑 odd статус archived'),
+            'gone': ('status: deprecated\n', '🛑 gone deprecated'),
+        }
+        for name, (fields, expected) in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.label(self.page(name, fields)), f'🔍 okf-scan: {expected}')
+
+    def test_deprecated_names_replacement(self):
+        self.page('roi-v2', HUMAN)
+        old = self.page('roi', 'status: deprecated\nsuperseded_by: /knowledge/roi-v2.md\nstale_after: "2026-06-01"\n')
+        self.assertEqual(self.label(old), '🔍 okf-scan: 🛑 roi deprecated, замена → roi-v2')
+
+    def test_non_concept_and_missing_page(self):
+        self.write('knowledge/plain.md', '# Plain\n')
+        self.assertEqual(self.label('knowledge/plain.md'), '🔍 okf-scan: ⚠️ plain вне OKF')
+
+    def test_nested_index_and_log_are_not_articles(self):
+        self.write('knowledge/topic/index.md', '# Раздел\n')
+        self.write('knowledge/topic/log.md', '# Журнал\n')
+        page = self.page('topic/telegram', HUMAN)
+        self.assertEqual(self.label(page, 'knowledge/topic/index.md', 'knowledge/topic/log.md'),
+                         '🔍 okf-scan: ✅🧐 telegram проверена человеком')
+        self.assertEqual(self.text('knowledge/topic/index.md'), '🔍 okf-scan: нет статей для проверки\n')
+
+    def test_output_is_ready_markdown(self):
+        text = self.text(self.page('telegram', HUMAN))
+        self.assertEqual(text.splitlines(), [
+            '🔍 okf-scan: ✅🧐 telegram проверена человеком', '',
+            '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'])
+        self.assertEqual(self.text(self.page('plain')), '🔍 okf-scan: ⚪ plain не проверена\n')
+
+    def test_code_block_adds_only_what_label_lacks(self):
+        bad = self.page('ok', 'stale_after: "до конца года"\n')
+        self.assertEqual(self.text(bad, self.page('vk')).splitlines(), [
+            '🔍 okf-scan: 2 статьи · 🛑 1 · ⚪ 1', '',
+            '- 🛑 ok — срок не читается', '- ⚪ vk — не проверена', '', '```text',
+            'knowledge/ok.md: stale_after «до конца года» не разбирается, страница считается устаревшей', '```'])
+        hidden = self.page('old', HUMAN + 'status: deprecated\ngenerated: {by: "agent:x", at: "2026-11-23T09:00:00Z"}\n')
+        self.assertEqual(self.text(hidden).splitlines(), [
+            '🔍 okf-scan: 🛑 old deprecated', '', '```text',
+            'knowledge/old.md: проверки старше последней правки не учтены', '```'])
+        for fields in (HUMAN + 'generated: {by: "agent:x", at: "2026-11-23T09:00:00Z"}\n', 'status: archived\n'):
+            self.assertNotIn('```', self.text(self.page('same', fields)))
+
+    def test_folded_pages_are_listed_in_code_block(self):
+        stale = [self.page(f's{i}', 'stale_after: "2026-06-01"\n') for i in range(6)]
+        plain = [self.page(f'p{i}') for i in range(6)]
+        block = self.text(*stale, *plain).split('```text\n')[1].splitlines()
+        self.assertEqual(block, ['knowledge/s5.md [Page] не проверена, stable, устарела с 2026-06-01']
+                         + [f'knowledge/p{i}.md [Page] не проверена, stable, без stale_after' for i in range(6)] + ['```'])
+
+    def test_disclaimer_is_dropped_next_to_stop_mark(self):
+        clean, draft = self.page('telegram', HUMAN), self.page('vk', 'status: draft\n')
+        stale = self.page('roi', 'stale_after: "2026-06-01"\n')
+        self.assertIn('✅ значит', self.text(clean, draft))
+        self.assertNotIn('✅ значит', self.text(clean, stale))
+
+    def test_future_term_is_named(self):
+        self.assertEqual(self.label(self.page('max', 'stale_after: "2027-06-01"\n')),
+                         '🔍 okf-scan: ⚪ max не проверена, свежая до 2027-06-01')
+        self.assertEqual(self.label(self.page('tg', HUMAN + 'stale_after: "2027-06-01"\n')),
+                         '🔍 okf-scan: ✅🧐 tg проверена человеком, свежая до 2027-06-01')
+        plain = [self.page(f'p{i}', 'stale_after: "2027-06-01"\n' if i == 0 else '') for i in range(6)]
+        self.assertEqual(self.label(*plain), '🔍 okf-scan: 6 статей · ⚪ 6')
+
+    def test_several_pages_sorted_by_class_then_path(self):
+        paths = [self.page('platforms/telegram', HUMAN), self.page('platforms/bot', AGENT),
+                 self.page('analytics/index'), self.page('dzen'),
+                 self.page('analytics/roi', HUMAN + 'stale_after: "2026-06-01"\n'),
+                 self.page('vk', 'status: draft\n')]
+        self.assertEqual(self.label(*paths).splitlines(), [
+            '🔍 okf-scan: 5 статей · 🛑 1 · ⚠️ 1 · ⚪ 1 · ✅🤖 1 · ✅🧐 1', '',
+            '- 🛑 roi — устарела с 2026-06-01',
+            '- ⚠️ vk — draft',
+            '- ⚪ dzen — не проверена',
+            '- ✅🤖 bot — подтверждена процессом',
+            '- ✅🧐 telegram — проверена человеком'])
+
+    def test_same_names_get_folder(self):
+        paths = [self.page('x/roi', HUMAN), self.page('y/roi', HUMAN)]
+        self.assertEqual(self.label(*paths).splitlines(), [
+            '🔍 okf-scan: 2 статьи · ✅🧐 2', '',
+            '- ✅🧐 x/roi — проверена человеком', '- ✅🧐 y/roi — проверена человеком'])
+
+    def test_long_classes_fold(self):
+        stale = [self.page(f's{i}', 'stale_after: "2026-06-01"\n') for i in range(7)]
+        plain = [self.page(f'p{i}') for i in range(6)]
+        lines = self.label(*stale, *plain).splitlines()
+        self.assertEqual(lines[0], '🔍 okf-scan: 13 статей · 🛑 7 · ⚪ 6')
+        self.assertEqual(lines[2:], [f'- 🛑 s{i} — устарела с 2026-06-01' for i in range(5)]
+                         + ['- 🛑 ещё 2', '- ⚪ 6 — не проверена'])
+        self.assertEqual(self.label(*plain), '🔍 okf-scan: 6 статей · ⚪ 6')
+
+    def test_plural_forms(self):
+        for count, word in ((1, 'статья'), (2, 'статьи'), (5, 'статей'), (11, 'статей'), (21, 'статья'),
+                            (22, 'статьи'), (112, 'статей')):
+            self.assertEqual(_okf.plural(count), f'{count} {word}')
+
+    def test_okf_off_prefix(self):
+        (self.root / 'index.md').unlink()
+        self.assertEqual(self.label(self.page('plain')), '🔍 okf-scan: 🔌 OKF выключен · ⚪ plain не проверена')
+        self.page('other')
+        self.assertTrue(self.label().startswith('🔍 okf-scan: 🔌 OKF выключен · 2 статьи · ⚪ 2'))
+
+    def test_json_has_label(self):
+        result = self.cli('okf-scan', '--json', *NOW, self.page('telegram', HUMAN))
+        self.assertEqual(json.loads(result.stdout)['label'], '🔍 okf-scan: ✅🧐 telegram проверена человеком')
+
+    def test_failure_is_a_label(self):
+        self.page('plain')
+        result = self.cli('okf-scan', 'knowledge/missing.md')
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith('🔍 okf-scan: ❌ проверка не выполнена: Нет файла'), result.stderr)
 
 
 class WithoutYamlTest(CorpusTestCase):
