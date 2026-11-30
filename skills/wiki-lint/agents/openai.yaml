@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Lint"
+  short_description: "Отчёт о ссылках, происхождении и свежести wiki"
+  default_prompt: "Используй $wiki-lint, чтобы проверить wiki и подготовить отчёт без изменения файлов."

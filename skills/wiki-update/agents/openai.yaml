@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Update"
+  short_description: "Правка, объединение и разделение страниц wiki"
+  default_prompt: "Используй $wiki-update, чтобы уточнить или исправить страницы wiki по имеющимся основаниям."
