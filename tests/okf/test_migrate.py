@@ -209,12 +209,28 @@ class MigrateTest(CorpusTestCase):
                 self.assertEqual(snapshot(self.root), before)
                 self.assertFalse((self.root / BACKUPS).exists())
 
-    def test_raw_attachment_log_is_blocker_without_raw_flag(self):
-        self.write('raw/2026-11-01-source/log.md', '# Чужой журнал\n\n## Version 1.0\n')
-        self.write('raw/2026-11-01-source/index.md', '---\ntitle: x\n---\n')
-        blockers = {(b['code'], b['path']) for b in self.plan(code=1)['blockers']}
-        self.assertEqual(blockers, {('M_LOG_HEADING', 'raw/2026-11-01-source/log.md'),
-                                    ('M_RESERVED_FRONTMATTER', 'raw/2026-11-01-source/index.md')})
+    def test_raw_attachments_do_not_block(self):
+        unit = 'raw/2026-11-01-source/'
+        self.write(unit + 'log.md', '# Чужой журнал\n\n## Version 1.0\n')
+        self.write(unit + 'bundle/index.md', '---\nokf_version: "0.3"\n---\n')
+        self.write(unit + 'dup.md', '---\ntype: A\ntype: B\n---\n')
+        self.write(unit + 'latin1.md', b'# \xe9\n')
+        outside = Path(self.temp.name) / 'outside.md'
+        outside.write_text('# Вне\n', encoding='utf-8')
+        (self.root / (unit + 'link.md')).symlink_to(outside)
+        attachments = {path: value for path, value in snapshot(self.root).items() if path.startswith(unit)
+                       and not path.endswith('/README.md')}
+        for flags in ((), ('--raw',)):
+            with self.subTest(flags=flags):
+                data = self.plan(*flags)
+                self.assertEqual(data['blockers'], [])
+                self.assertFalse(any(step['path'].startswith(unit) and not step['path'].endswith('README.md')
+                                     for step in data['steps']))
+        self.migrate('--raw')
+        self.assertEqual({path: value for path, value in snapshot(self.root).items() if path in attachments},
+                         attachments)
+        result = self.cli('okf-lint', '--json')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_symlink_page_is_blocker(self):
         target = Path(self.temp.name) / 'outside.md'

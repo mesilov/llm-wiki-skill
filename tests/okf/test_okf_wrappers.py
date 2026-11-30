@@ -64,7 +64,7 @@ class OkfLintTest(CorpusTestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         data = json.loads(result.stdout)
         self.assertTrue(all(_okf.in_scope(f['path']) for f in data['findings']))
-        self.assertGreaterEqual(data['filtered'], 3)
+        self.assertEqual(data['filtered'], 0)  # Files outside the corpus never reach validate.py.
         self.assertEqual(data['errors'], 0)
 
     def test_okf_lint_reports_in_scope_error(self):
@@ -78,18 +78,57 @@ class OkfLintTest(CorpusTestCase):
         text = self.cli('okf-lint').stdout
         self.assertIn('ОШИБКА E005 knowledge/log.md:3:', text)
 
-    def test_okf_lint_non_utf8_noise_is_controlled(self):
+    def test_non_utf8_outside_corpus_is_not_read(self):
         okf_corpus(self.root)
         self.write('docs/bad.md', b'# \xff\n')
+        self.write('node_modules/pkg/CHANGES.md', b'# \xe9t\xe9\n')
+        for command in ('okf-lint', 'okf-scan'):
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_non_utf8_inside_corpus_is_reported(self):
+        okf_corpus(self.root)
+        self.write('knowledge/bad.md', b'# \xff\n')
         result = self.cli('okf-lint')
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertNotIn('Traceback', result.stderr)
         self.assertIn('validate.py', result.stderr)
-        self.assertIn('docs/bad.md', result.stderr)
-        self.assertIn('вне raw/ и knowledge/', result.stderr)
+        self.assertIn('knowledge/bad.md', result.stderr)
         scan = self.cli('okf-scan')
         self.assertEqual(scan.returncode, 2)
-        self.assertIn('docs/bad.md', scan.stderr)
+        self.assertIn('knowledge/bad.md', scan.stderr)
+
+    def test_raw_attachments_are_material(self):
+        okf_corpus(self.root)
+        self.write('raw/2026-11-01-a/README.md', '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
+                                                 'retrieved: "2026-11-01"\n---\n# A\n')
+        self.write('raw/2026-11-01-a/bundle/index.md', '---\nokf_version: "0.3"\n---\n# Чужой bundle\n')
+        self.write('raw/2026-11-01-a/log.md', '# Чужой журнал\n\n## Version 1.0\n')
+        self.write('raw/2026-11-01-a/notes.md', b'# \xff\n')
+        self.write('raw/2026-11-01-a/report.pdf', b'%PDF')
+        self.write('docs/guide.md', '# Руководство\n')
+        self.write('knowledge/b.md', '---\ntype: Page\ndescription: "B."\n---\n# B\n\n'
+                                     '[Отчёт](/raw/2026-11-01-a/report.pdf), [заметки](../raw/2026-11-01-a/notes.md), '
+                                     '[руководство](/docs/guide.md), [A](a.md).\n')
+        result = self.cli('okf-lint', '--json')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual([f for f in data['findings'] if f['severity'] != 'info'], [], data['findings'])
+        self.assertEqual(data['files_checked'], 5)
+        scan = self.cli('okf-scan', '--json')
+        self.assertEqual(scan.returncode, 0, scan.stdout + scan.stderr)
+        seen = {p['path'] for p in json.loads(scan.stdout)['pages']}
+        seen |= {p['path'] for p in json.loads(scan.stdout)['not_concepts']}
+        self.assertEqual(seen, {'knowledge/a.md', 'knowledge/b.md', 'raw/2026-11-01-a/README.md'})
+
+    def test_symlinked_page_outside_corpus_is_skipped(self):
+        okf_corpus(self.root)
+        outside = Path(self.temp.name) / 'outside.md'
+        outside.write_text('# Вне\n', encoding='utf-8')
+        (self.root / 'knowledge/link.md').symlink_to(outside)
+        data = json.loads(self.cli('okf-lint', '--json').stdout)
+        self.assertNotIn('knowledge/link.md', {f['path'] for f in data['findings']})
 
     def test_okf_tools_do_not_modify_files(self):
         okf_corpus(self.root)
