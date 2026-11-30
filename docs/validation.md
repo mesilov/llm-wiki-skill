@@ -109,7 +109,11 @@ updater и мигратор проверялись только во време�
 
 - Режим выключен: JSON `lint`, `find-orphans`, `affected`, `raw-lint` и
   `status` совпадает с выводом CLI базового коммита `784b489`; `status`
-  отличается только полями о миграции.
+  отличается только полями о миграции. Исключение
+  ([issue #29](https://github.com/mesilov/llm-wiki-skill/issues/29)): на
+  корпусе с frontmatter в `index.md` внутри `knowledge/` или в `log.md`
+  `lint` дополнительно сообщает `E_INDEX_FRONTMATTER` и `E_LOG_FRONTMATTER`.
+  На корпусе без такого нарушения вывод прежний.
 - Режим OKF: ссылки с `/`, сноски, `superseded_by` в `find-orphans`,
   `affected` и `W_ORPHAN`, ссылки корневого `index.md`, форма `sources`
   в `raw-lint`.
