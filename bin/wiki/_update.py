@@ -231,6 +231,35 @@ def apply_update(root: Path, changes: dict, originals: dict, manifest: dict) -> 
     return backup
 
 
+def missing_skills(installed: dict | None) -> list[str]:
+    """Skills an older updater could not install: it knew a shorter list."""
+    if installed is None:
+        return []
+    return [name for name in SKILLS
+            if f'.agents/skills/{name}/SKILL.md' not in installed['files']]
+
+
+def link_claude_skills(root: Path) -> list[str]:
+    """Add Claude Code aliases for new skills where the project already uses them."""
+    folder = root / '.claude/skills'
+
+    def linked(name):
+        alias = folder / name
+        return alias.is_symlink() and alias.resolve() == (root / '.agents/skills' / name).resolve()
+
+    if not any(linked(name) for name in SKILLS):
+        return []
+    created = []
+    for name in SKILLS:
+        alias = folder / name
+        if alias.exists() or alias.is_symlink() or not (root / '.agents/skills' / name).is_dir():
+            continue
+        check_destination(alias, root, alias=True)
+        alias.symlink_to(os.path.join('..', '..', '.agents', 'skills', name), target_is_directory=True)
+        created.append(name)
+    return created
+
+
 def project_root(project: Path | None) -> Path:
     if project is not None:
         root = project.resolve()
@@ -337,6 +366,7 @@ def main(argv=None) -> int:
         available = remote_revision(repository, channel)
         changed = (installed is None or installed['commit'] != available['commit'] or
                    installed['source_dirty'] or installed['channel'] != channel or
+                   bool(missing_skills(installed)) or
                    (channel == 'release' and installed.get('version') != available['version']))
         result = {'installed': installed, 'available': available, 'update_available': changed,
                   'okf_migration': {'available': hint is not None, 'command': COMMAND, 'guide': GUIDE_URL}}
@@ -366,6 +396,8 @@ def main(argv=None) -> int:
         backup = apply_update(root, changes, originals, metadata)
         if backup:
             print('Резервная копия: ' + str(backup.relative_to(root)))
+        for name in link_claude_skills(root):
+            print(f'Ссылка: .claude/skills/{name}')
         print('Комплект обновлён: ' + available['commit'])
         return offer_migration(root, 0) if hint and interactive else 0
     except (ValueError, OSError, URLError, tarfile.TarError, EOFError) as error:
