@@ -27,6 +27,10 @@
 (раздел 8.3 [проекта](superpowers/specs/2026-11-22-okf-support-design.md)).
 Минимальная форма с `source` по-прежнему принимается. Updater получил
 безопасное неинтерактивное подтверждение `--yes` и защиту локальных удалений.
+`bin/wiki/doctor` и `doctor.cmd` написаны заново, а не перенесены из forge
+doctor донора. Они проверяют только Python 3.10+ и наличие `gh` или `glab`:
+без сети, авторизации, выбора remote и Python-зависимости
+([issue #20](https://github.com/mesilov/llm-wiki-skill/issues/20)).
 
 SimpleEn-RU: `GregoryPletnev/SimpleEn-RU`, commit
 `aefcd51664f549801758bd5530d9e0f6bba415fc`. Восемь исходных файлов проверяются

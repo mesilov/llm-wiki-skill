@@ -70,6 +70,18 @@ class InstallTest(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(json.loads(lint.stdout)['findings'], [])
 
+    def test_installs_doctor_for_posix_and_windows(self):
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((self.root / 'skill-version.json').read_text())
+        self.assertEqual(manifest['modes']['bin/wiki/doctor'], 0o755)
+        self.assertEqual(manifest['modes']['bin/wiki/doctor.cmd'], 0o644)
+        script = (self.root / 'bin/wiki/doctor.cmd').read_bytes()
+        self.assertEqual(script.count(b'\n'), script.count(b'\r\n'), 'doctor.cmd must keep CRLF')
+        run = subprocess.run([str(self.root / 'bin/wiki/doctor'), '--help'], cwd=self.root,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_utr_upstream_hashes(self):
         ref = ROOT / 'skills/wiki-query/references/utr-source'
         manifest = json.loads((ref / 'manifest.json').read_text())
