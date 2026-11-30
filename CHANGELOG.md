@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Установщик поддерживает DeepSeek Harness: `--agent dsh`
+  ([issue #14](https://github.com/mesilov/llm-wiki-skill/issues/14)).
+  DSH читает навыки из `.agents/skills/` проекта, поэтому установка для него
+  не создаёт дополнительных каталогов и ссылок. Updater по-прежнему ведёт
+  только `.agents/skills/` и `bin/wiki/`. Вывод установщика и `--dry-run`
+  называют, откуда выбранный харнес берёт навыки. Агент по умолчанию
+  остаётся `codex`. Обнаружение навыков проверено во временных проектах:
+  Claude Code, Codex и OpenCode — запуском самих харнесов, DSH — сверкой
+  с его исходным кодом, без запуска.
+
 - Самодиагностика окружения `bin/wiki/doctor`
   ([issue #20](https://github.com/mesilov/llm-wiki-skill/issues/20)).
   Команда проверяет Python 3.10+ и наличие хотя бы одного рабочего клиента

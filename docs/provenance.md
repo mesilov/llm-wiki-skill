@@ -78,3 +78,29 @@ SimpleEn-RU: `GregoryPletnev/SimpleEn-RU`, commit
   значение; `validate.py` такой файл отклоняет (`E007`).
 - Оба скрипта обходят всё дерево под корнем, включая `node_modules`;
   ограничить обход нельзя. Обход: представление корпуса вместо корня проекта.
+
+## Каталоги навыков харнесов
+
+Правила обнаружения для `scripts/install.py --agent`
+([issue #14](https://github.com/mesilov/llm-wiki-skill/issues/14)) проверены
+2026-11-30 во временных Git-проектах после установки.
+
+- Claude Code 2.1.325: событие `system/init` в `claude -p --output-format
+  stream-json --setting-sources project` перечисляет четыре навыка через ссылки
+  `.claude/skills/`.
+- Codex CLI 0.162.1: `codex debug prompt-input` показывает `.agents/skills`
+  проекта среди skill roots и четыре навыка в нём.
+- OpenCode 1.18.19: `opencode debug skill` показывает четыре навыка
+  с путями в `.agents/skills/` проекта.
+- DeepSeek Harness: проверено по исходникам `deepseek-ai/deepseek-harness`
+  (MIT), commit `841f76d3c51966375ebed9b25512ebce4ac02079` от 2026-11-28
+  (`dsh-v0.2.3-alpha.3`; на npm `latest` — `0.2.2-rc.5`). Пакет
+  `packages/skill/skill-filesystem` (README и `src/index.ts`) просматривает
+  `<projectRoot>/.dsh/skills`, `<projectRoot>/.agents/skills`,
+  `customSkillDirs`, `~/.dsh/skills` и `~/.agents/skills`. При совпадении
+  имён побеждает первый найденный. Корень проекта — ближайший предок
+  с `.git`, без него — текущий каталог. Навык — `<имя>/SKILL.md` верхнего
+  уровня с `name` и `description` во frontmatter; имя соответствует
+  `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Провайдер подключён в базовой сборке
+  (`packages/bundle/base/cordis.patch.yml`). Установленные навыки сверены
+  с этими правилами; сам DSH не запускался.

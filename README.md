@@ -17,7 +17,9 @@
 python3 scripts/install.py /path/to/project --init-wiki
 ```
 
-По умолчанию установка настроена для Codex. Для Claude Code добавьте `--agent claude`, для OpenCode — `--agent opencode`. Если в проекте уже есть wiki, уберите `--init-wiki`. Чтобы предварительно посмотреть список изменений, добавьте `--dry-run`.
+По умолчанию установка настроена для Codex. Для Claude Code добавьте `--agent claude`, для OpenCode — `--agent opencode`, для DeepSeek Harness — `--agent dsh`. Если в проекте уже есть wiki, уберите `--init-wiki`. Чтобы предварительно посмотреть список изменений, добавьте `--dry-run`.
+
+Навыки ставятся в `.agents/skills/` проекта. Codex, OpenCode и DeepSeek Harness читают этот каталог сами. Для Claude Code установщик дополнительно создаёт ссылки `.claude/skills/<навык>`. Codex и DeepSeek Harness ищут корень проекта по каталогу `.git`. Если проект не под Git, запускайте агента из его корня. В DeepSeek Harness навык с тем же именем в `.dsh/skills/` проекта заменяет установленный.
 
 Команда выше ставит текущую версию из ветки `main`. Чтобы поставить стабильный релиз, клонируйте репозиторий на теге релиза и укажите канал `release`:
 
