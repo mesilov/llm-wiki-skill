@@ -17,8 +17,12 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from _frontmatter import scan_okf_version
 from _kit import (MANIFEST, REPOSITORY, SKILLS, check_destination, kit_files,
                   make_manifest, manifest_bytes, read_manifest)
+# Imported at start: after an update writes new files, this run keeps one code version.
+from _migrate import (COMMAND, GUIDE_URL, apply_migration, migration_hint, plan_migration,
+                      render_plan)
 
 API = 'https://api.github.com/repos/'
 MAX_DOWNLOAD = 20 * 1024 * 1024
@@ -267,6 +271,43 @@ def print_check(result: dict) -> None:
         print('Установлена актуальная версия выбранного канала.')
 
 
+def offer_migration(root: Path, code: int) -> int:
+    """Show the migration plan in a terminal and migrate only after consent.
+
+    Returns the update's exit `code`, or 2 if the migration itself failed."""
+    try:
+        migration_dialog(root)
+    except (ValueError, OSError, EOFError) as error:
+        print(f'Ошибка миграции: {error}', file=sys.stderr)
+        return 2
+    return code
+
+
+def migration_dialog(root: Path) -> None:
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        print('Без PyYAML (bin/wiki/requirements.txt) updater не показывает план; команда миграции — выше.')
+        return
+    plan = plan_migration(root)
+    print('\n'.join(render_plan(root, plan)))
+    if plan.blockers:
+        print('Миграция невозможна, пока неисправимые места не исправлены вручную.')
+        return
+    if not plan.steps:
+        return
+    try:
+        answer = input('Выполнить миграцию wiki? [y/N]: ').strip().casefold()
+    except EOFError:
+        answer = ''  # The kit update already succeeded; no answer means no.
+    if answer not in {'y', 'yes', 'д', 'да'}:
+        print('Миграция не выполнена; wiki без изменений.')
+        return
+    backup = apply_migration(root, plan)
+    print(f'Wiki переведена на OKF 0.3. Backup: {backup.relative_to(root)}. '
+          'Проверка: bin/wiki/lint и bin/wiki/okf-lint.')
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('project', nargs='?', type=Path, help='destination project; default: current checkout')
@@ -283,6 +324,11 @@ def main(argv=None) -> int:
         parser.error('--json requires --check')
     try:
         root = project_root(args.project)
+        hint = migration_hint(root)
+        if hint:
+            # Before any network access, so the offer survives an offline run.
+            print(hint, file=sys.stderr if args.json else sys.stdout)
+        interactive = not (args.check or args.yes or args.force) and sys.stdin.isatty()
         installed = read_manifest(root)
         if installed and installed['repository'] != REPOSITORY:
             raise ValueError('Конфликт: manifest принадлежит другому repository')
@@ -292,7 +338,8 @@ def main(argv=None) -> int:
         changed = (installed is None or installed['commit'] != available['commit'] or
                    installed['source_dirty'] or installed['channel'] != channel or
                    (channel == 'release' and installed.get('version') != available['version']))
-        result = {'installed': installed, 'available': available, 'update_available': changed}
+        result = {'installed': installed, 'available': available, 'update_available': changed,
+                  'okf_migration': {'available': hint is not None, 'command': COMMAND, 'guide': GUIDE_URL}}
         if installed and installed['commit']:
             result['compare_url'] = (f'https://github.com/{repository}/compare/'
                                      f'{installed["commit"]}...{available["commit"]}')
@@ -303,7 +350,7 @@ def main(argv=None) -> int:
         if args.check:
             return 1 if changed else 0
         if not changed and not args.force:
-            return 0
+            return offer_migration(root, 0) if hint and interactive else 0
         if not (args.force or args.yes) and not sys.stdin.isatty():
             print('Без терминала обновление не выполняется. Для обновления без диалога используйте --yes; локальные правки защищены.')
             return 1
@@ -315,12 +362,12 @@ def main(argv=None) -> int:
             answer = input('Обновить комплект? [y/N]: ').strip().casefold()
             if answer not in {'y', 'yes', 'д', 'да'}:
                 print('Обновление отменено.')
-                return 1
+                return offer_migration(root, 1) if hint and interactive else 1
         backup = apply_update(root, changes, originals, metadata)
         if backup:
             print('Резервная копия: ' + str(backup.relative_to(root)))
         print('Комплект обновлён: ' + available['commit'])
-        return 0
+        return offer_migration(root, 0) if hint and interactive else 0
     except (ValueError, OSError, URLError, tarfile.TarError, EOFError) as error:
         print(f'Ошибка обновления: {error}', file=sys.stderr)
         return 2

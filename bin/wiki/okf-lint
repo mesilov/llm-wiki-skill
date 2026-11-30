@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+import sys
+sys.dont_write_bytecode = True
+from _okf import lint_main
+
+if __name__ == "__main__":
+    raise SystemExit(lint_main())

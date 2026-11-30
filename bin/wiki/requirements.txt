@@ -1,2 +1,3 @@
-# Only raw-lint needs this dependency; all other wiki commands use stdlib.
+# raw-lint, okf-lint, okf-scan, meta-lint and migrate need this dependency;
+# lint, status, find-orphans, affected and update use only stdlib.
 PyYAML==6.0.3
