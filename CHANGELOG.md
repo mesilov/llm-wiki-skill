@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- В README появился раздел «Рекомендуемые инструменты»
+  ([issue #15](https://github.com/mesilov/llm-wiki-skill/issues/15)).
+  Для wiki от 10 тысяч документов в нём советуют проверить локальный поиск
+  [qmd](https://github.com/tobi/qmd). qmd остаётся необязательным:
+  установщик, updater, навыки и CLI его не требуют и не ставят. Проверка на
+  демо-wiki из 336 файлов показала, что на малом объёме индекс и `grep`
+  справляются сами. Полнотекстовый `qmd search` не знает русской
+  морфологии; лучше всего работает `qmd query`.
+
 - Защита wiki от раздувания
   ([issue #17](https://github.com/mesilov/llm-wiki-skill/issues/17)).
   - `wiki-ingest` и `wiki-update` перед правкой называют, что нового или
