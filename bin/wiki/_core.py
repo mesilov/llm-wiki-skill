@@ -494,6 +494,20 @@ def glossary_findings(root: Path, path: Path) -> list[Finding]:
     return findings
 
 
+LONGEST_PAGES = 5
+
+
+def page_sizes(root: Path, files: list[Path]) -> list[tuple[str, int]]:
+    """Число слов страниц knowledge/ без frontmatter, от длинных к коротким."""
+    sizes = []
+    for path in files:
+        if path.is_relative_to(root / 'knowledge'):
+            lines = path.read_text(encoding='utf-8').splitlines()
+            words = sum(len(line.split()) for line in lines[frontmatter_length(lines):])
+            sizes.append((relative_path(path, root), words))
+    return sorted(sizes, key=lambda item: (-item[1], item[0]))
+
+
 def lint_findings(root: Path, *, okf: bool = False) -> list[Finding]:
     findings = link_findings(root, okf=okf)
     index = root / 'knowledge/index.md'
@@ -534,11 +548,16 @@ def main(command: str) -> int:
             code = 1 if errors else 0
         elif command == 'status':
             files = markdown_files(root, okf=okf)
+            sizes = page_sizes(root, files)
             result = {'knowledge_pages': sum(p.is_relative_to(root / 'knowledge') for p in files),
                       'raw_pages': sum(p.is_relative_to(root / 'raw') for p in files),
                       'link_errors': len(link_findings(root, okf=okf)),
-                      'orphans': len(orphan_pages(root, okf=okf))}
+                      'orphans': len(orphan_pages(root, okf=okf)),
+                      'knowledge_words': sum(words for _, words in sizes)}
             lines = [f'{key}: {value}' for key, value in result.items()]
+            result['longest_pages'] = [{'path': path, 'words': words} for path, words in sizes[:LONGEST_PAGES]]
+            lines.append('longest_pages:' if sizes else 'longest_pages: нет')
+            lines.extend(f'  {page["words"]} {page["path"]}' for page in result['longest_pages'])
             result['okf_version'] = version
             if okf:
                 lines.append(f'okf_version: {version}')
