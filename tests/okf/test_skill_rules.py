@@ -53,7 +53,8 @@ class SkillRulesTest(unittest.TestCase):
     def test_query_uses_okf_scan_rules(self):
         query = self.skills['wiki-query']
         for text in ('bin/wiki/okf-scan', 'status: deprecated', 'superseded_by', 'stale_after',
-                     'не проверена', 'метаданные не проверены', 'Устаревшее не значит ложное'):
+                     'не проверена', 'метаданные не проверены', 'Устаревшее не значит ложное',
+                     'дословно', '🔍 okf-scan: ❌ проверка не выполнена: <причина>'):
             self.assertIn(text, query)
 
     def test_research_checks_okf_after_write(self):

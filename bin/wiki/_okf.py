@@ -193,6 +193,73 @@ def freshness(page: dict) -> str:
     return 'без stale_after'
 
 
+CLASSES = ('🛑', '⚠️', '⚪', '✅🤖', '✅🧐')
+TRUST_CLASS = {'human-reviewed': '✅🧐', 'machine-confirmed': '✅🤖', 'unverified': '⚪'}
+FOLDED = 5
+DISCLAIMER = '✅ значит только, что механические проверки OKF чисты, а не что верен смысл.'
+
+
+def plural(count: int) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        return f'{count} статья'
+    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
+        return f'{count} статьи'
+    return f'{count} статей'
+
+
+def short_name(path: str, parts: int = 1) -> str:
+    """File name without `.md`; index and README say nothing alone, so they keep the folder."""
+    pieces = path[:-3].split('/') if path.endswith('.md') else path.split('/')
+    if pieces[-1] in ('index', 'README'):
+        parts += 1
+    return '/'.join(pieces[-parts:])
+
+
+def page_class(page: dict) -> tuple[str, str]:
+    """The heaviest class a page falls into and the reason shown next to its name."""
+    if page['status'] == 'deprecated':
+        target = page['replacement'] or page['superseded_by']
+        return '🛑', f'deprecated, замена → {short_name(target)}' if target else 'deprecated'
+    if page['status'] not in ('stable', 'draft'):
+        return '🛑', f"статус {page['status']}"
+    if page['stale']:
+        if page['stale_after'] and any('malformed' in note for note in page['notes']):
+            return '🛑', 'срок не читается'
+        return '🛑', f"устарела с {page['stale_after']}"
+    if page['status'] == 'draft':
+        return '⚠️', 'draft'
+    if page['verified_before_change']:
+        return '⚠️', 'проверка до последней правки'
+    return TRUST_CLASS[page['trust']], TRUST[page['trust']]
+
+
+def label_lines(items: list[tuple[str, str, str]], okf_on: bool) -> list[str]:
+    """The answer label: how far the scanned pages can be relied on.
+
+    `items` holds (path, class, state). One page gives one line; several give a
+    header with counts and a list ordered by class, then by path."""
+    prefix = '🔍 okf-scan: ' + ('' if okf_on else '🔌 OKF выключен · ')
+    items = sorted(items, key=lambda item: (CLASSES.index(item[1]), item[0]))
+    names = {path: short_name(path) for path, _, _ in items}
+    for depth in (2, 3):
+        repeated = {name for name in names.values() if list(names.values()).count(name) > 1}
+        names = {path: short_name(path, depth) if name in repeated else name for path, name in names.items()}
+    if len(items) == 1:
+        path, mark, state = items[0]
+        return [f'{prefix}{mark} {names[path]} {state}']
+    groups = {mark: [item for item in items if item[1] == mark] for mark in CLASSES}
+    header = prefix + ' · '.join([plural(len(items))] + [f'{mark} {len(group)}' for mark, group in groups.items() if group])
+    rows = []
+    for mark, group in groups.items():
+        if len(group) > FOLDED and mark in ('⚪', '✅🤖', '✅🧐'):
+            rows.append(f'- {mark} {len(group)} — {group[0][2]}')
+            continue
+        rows.extend(f'- {mark} {names[path]} — {state}' for path, _, state in group[:FOLDED])
+        if len(group) > FOLDED:
+            rows.append(f'- {mark} ещё {len(group) - FOLDED}')
+    return [header] if len(rows) < 2 else [header, '', *rows]
+
+
 def requested_paths(root: Path, paths: list[Path]) -> set[str]:
     selected = set()
     for path in paths:
@@ -215,6 +282,8 @@ def scan_main() -> int:
     parser.add_argument('--now', help='текущее время RFC 3339 для проверки stale_after')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors='replace')  # A legacy console cannot print the label marks.
     try:
         require_yaml('okf-scan')
         root = discover_repository(args.project)
@@ -235,12 +304,17 @@ def scan_main() -> int:
                    'stale': sum(p['stale'] for p in pages),
                    'deprecated': sum(p['status'] == 'deprecated' for p in pages),
                    'not_current': sum(not p['current'] for p in pages)}
+        items = [(page['path'], *page_class(page)) for page in pages]
+        items += [(item['path'], '⚠️', 'вне OKF') for item in not_concepts]
+        seen = {item[0] for item in items}
+        items += [(path, '⚠️', 'нет в выводе') for path in sorted((selected or set()) - seen)]
+        label = label_lines(items, version is not None)
         report = {'okf_version': upstream.get('okf_version'), 'now': upstream.get('now'),
-                  'pages': pages, 'not_concepts': not_concepts, 'summary': summary,
+                  'label': '\n'.join(label), 'pages': pages, 'not_concepts': not_concepts, 'summary': summary,
                   'limitations': ['Уровень доверия и свежесть рассчитаны по frontmatter; '
                                   'истинность текста и источников не проверена.',
                                   'Заметки scan.py приведены без перевода.']}
-        lines = []
+        lines = [*label, '', '```text']
         for page in pages:
             line = (f"{page['path']} [{page['type']}] {TRUST.get(page['trust'], page['trust'])}, "
                     f"{page['status']}, {freshness(page)}")
@@ -255,6 +329,12 @@ def scan_main() -> int:
                      f"процессом {trust['machine-confirmed']}, не проверены {trust['unverified']}; "
                      f"устарели {summary['stale']}, deprecated {summary['deprecated']}, "
                      f"не концепции {len(not_concepts)}.")
+        lines.append('```')
+        if any(mark.startswith('✅') for _, mark, _ in items):
+            lines += ['', DISCLAIMER]
         return emit(args, report, lines, 0)
     except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-        return fail(args, error)
+        if args.json:
+            return fail(args, error)
+        print(f'🔍 okf-scan: ❌ проверка не выполнена: {error}', file=sys.stderr)
+        return 2
