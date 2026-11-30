@@ -142,6 +142,9 @@ class ModeOffTest(CorpusTestCase):
                     if command[0] == 'status':
                         self.assertEqual(new_data.pop('okf_version'), None)
                         self.assertEqual(new_data.pop('okf_migration'), 'bin/wiki/migrate')
+                        # Сигналы размера (issue #17) добавлены после 0.2.0 и от режима не зависят.
+                        self.assertIsInstance(new_data.pop('knowledge_words'), int)
+                        self.assertIsInstance(new_data.pop('longest_pages'), list)
                     self.assertEqual(new_data, json.loads(old.stdout))
 
 
