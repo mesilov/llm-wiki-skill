@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -316,7 +317,7 @@ class MigrateTest(CorpusTestCase):
 
     def test_json_plan_shape(self):
         data = self.plan()
-        for key in ('okf_version', 'steps', 'blockers', 'notes', 'written', 'backup', 'phase2_pages'):
+        for key in ('okf_version', 'steps', 'blockers', 'notes', 'written', 'backup', 'git', 'phase2_pages'):
             self.assertIn(key, data)
         self.assertIsNone(data['okf_version'])
         step = data['steps'][0]
@@ -334,6 +335,98 @@ class MigrateTest(CorpusTestCase):
         result = self.cli('migrate', '--json', '--project', str(okf_root))
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(json.loads(result.stdout)['steps'], [])
+
+
+@requires_yaml
+@unittest.skipUnless(shutil.which('git'), 'git не установлен')
+class MigrateGitTest(CorpusTestCase):
+    """Under git the committed originals are the restore point, so no backup is made."""
+
+    def setUp(self):
+        super().setUp()
+        legacy_corpus(self.root)
+        dot_git = self.root / '.git'
+        if dot_git.is_dir() and not any(dot_git.iterdir()):
+            dot_git.rmdir()  # the fixture's placeholder is not a repository
+        self.git('init', '-q')
+        self.commit('init')
+
+    def git(self, *args):
+        done = subprocess.run(
+            ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+             '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', *args],
+            cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def commit(self, message):
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', message)
+
+    def migrate(self, *args, code=0):
+        result = self.cli('migrate', '--json', '--write', *args)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_committed_wiki_gets_no_backup(self):
+        self.git('switch', '-q', '-c', 'okf-migration')
+        commit = self.git('rev-parse', '--short', 'HEAD').strip()
+        data = self.migrate()
+        self.assertTrue(data['written'])
+        self.assertIsNone(data['backup'])
+        self.assertEqual(data['git'], {'branch': 'okf-migration', 'commit': commit})
+        self.assertFalse((self.root / BACKUPS).exists())
+        text = self.cli('migrate').stdout
+        self.assertIn('Изменений нет', text)
+
+    def test_git_restores_original_state(self):
+        before = content_snapshot(self.root)
+        data = self.migrate()
+        self.assertNotEqual(content_snapshot(self.root), before)
+        created = [step['path'] for step in data['steps'] if step['action'] == 'create']
+        self.git('checkout', '-q', '--', '.')
+        for relative in created:
+            (self.root / relative).unlink()
+        after = {path: value for path, value in content_snapshot(self.root).items()
+                 if not path.startswith('.git/')}
+        self.assertEqual(after, {path: value for path, value in before.items()
+                                 if not path.startswith('.git/')})
+
+    def test_uncommitted_edit_keeps_backup(self):
+        self.write('knowledge/topic.md', '# Тема\n\nНезакоммиченная правка.\n')
+        data = self.migrate()
+        backup = self.root / data['backup']
+        self.assertIsNone(data['git'])
+        self.assertEqual((backup / 'files/knowledge/topic.md').read_text(encoding='utf-8'),
+                         '# Тема\n\nНезакоммиченная правка.\n')
+
+    def test_untracked_page_keeps_backup(self):
+        self.write('knowledge/new.md', '# Новая\n')
+        data = self.migrate()
+        self.assertIsNone(data['git'])
+        self.assertTrue((self.root / data['backup'] / 'files/knowledge/new.md').is_file())
+
+    def test_ignored_page_keeps_backup(self):
+        self.write('.gitignore', 'knowledge/private.md\n')
+        self.commit('ignore')
+        self.write('knowledge/private.md', '# Личное\n')
+        data = self.migrate()
+        self.assertTrue((self.root / data['backup'] / 'files/knowledge/private.md').is_file())
+
+    def test_repository_without_commit_keeps_backup(self):
+        shutil.rmtree(self.root / '.git')
+        self.git('init', '-q')
+        data = self.migrate()
+        self.assertTrue((self.root / data['backup']).is_dir())
+
+    def test_plan_names_restore_point(self):
+        text = self.cli('migrate').stdout
+        self.assertIn('backup не создаётся', text)
+        self.assertIn('в отдельной ветке', text)
+        self.write('knowledge/topic.md', '# Тема\n\nПравка.\n')
+        text = self.cli('migrate').stdout
+        self.assertIn('будет создан backup', text)
+        self.assertIsNone(json.loads(self.cli('migrate', '--json').stdout)['git'])
 
 
 class MigrateWithoutYamlTest(CorpusTestCase):
