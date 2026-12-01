@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests.okf.support import (BIN, OKF_INDEX, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
+from tests.okf.support import (BIN, OKF_INDEX, ROOT, CorpusTestCase, legacy_corpus, okf_corpus, requires_yaml,
                                run_without_yaml, snapshot)
 
 sys.path.insert(0, str(BIN))
@@ -124,7 +124,7 @@ class OkfLintTest(CorpusTestCase):
     def test_raw_attachments_are_material(self):
         okf_corpus(self.root)
         self.write('raw/2026-11-01-a/README.md', '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
-                                                 'retrieved: "2026-11-01"\n---\n# A\n')
+                                                 'x-llmwiki-retrieved: "2026-11-01"\n---\n# A\n')
         self.write('raw/2026-11-01-a/bundle/index.md', '---\nokf_version: "0.3"\n---\n# Чужой bundle\n')
         self.write('raw/2026-11-01-a/log.md', '# Чужой журнал\n\n## Version 1.0\n')
         self.write('raw/2026-11-01-a/notes.md', b'# \xff\n')
@@ -143,6 +143,23 @@ class OkfLintTest(CorpusTestCase):
         seen = {p['path'] for p in json.loads(scan.stdout)['pages']}
         seen |= {p['path'] for p in json.loads(scan.stdout)['not_concepts']}
         self.assertEqual(seen, {'knowledge/a.md', 'knowledge/b.md', 'raw/2026-11-01-a/README.md'})
+
+    def test_documented_envelope_on_template_gives_no_findings(self):
+        # Issue #49: единица в форме из raw.md на штатном шаблоне не даёт находок, включая сведения I203.
+        import re
+        import shutil
+        shutil.copytree(ROOT / 'templates/wiki', self.root, dirs_exist_ok=True)
+        blocks = re.findall(r'```markdown\n(.*?)```', (ROOT / 'skills/wiki-query/references/raw.md').read_text(
+            encoding='utf-8'), re.S)
+        envelope = next(block for block in blocks if 'type: Source' in block)
+        self.assertIn('x-llmwiki-retrieved:', envelope)
+        self.write('raw/2026-11-11-article/README.md', envelope + '# Материал\n')
+        result = self.cli('okf-lint', '--json')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)['findings'], [])
+        raw = self.cli('raw-lint', '--json')
+        self.assertEqual(raw.returncode, 0, raw.stdout + raw.stderr)
+        self.assertEqual(json.loads(raw.stdout)['findings'], [])
 
     def test_symlinked_page_outside_corpus_is_skipped(self):
         okf_corpus(self.root)
