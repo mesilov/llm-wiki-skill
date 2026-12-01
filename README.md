@@ -1,28 +1,32 @@
 # LLM Wiki Skills
 
-Реализация подхода [LLM Wiki Андрея Карпатого](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) для локальной базы знаний в Markdown. Агент сохраняет оригиналы в `raw/`, связывает и обновляет страницы в `knowledge/`, ведёт глоссарий понятий и журнал значимых изменений знания и отвечает на вопросы со ссылками на материалы wiki.
+**English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-| Навык | Что делает |
+An implementation of [Andrej Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) approach for a local Markdown knowledge base. The agent keeps original materials in `raw/`, links and updates pages in `knowledge/`, maintains a glossary of concepts and a log of significant knowledge changes, and answers questions with links to wiki materials.
+
+| Skill | What it does |
 | --- | --- |
-| [wiki-query](skills/wiki-query/SKILL.md) | Отвечает на вопросы по wiki без изменения файлов |
-| [wiki-ingest](skills/wiki-ingest/SKILL.md) | Сохраняет источник и дополняет связанные страницы |
-| [wiki-update](skills/wiki-update/SKILL.md) | Уточняет и перестраивает существующие страницы |
-| [wiki-lint](skills/wiki-lint/SKILL.md) | Проверяет структуру и содержание wiki |
-| [wiki-research](skills/wiki-research/SKILL.md) | Ищет источники по вопросу и сохраняет их вместе с ответом |
+| [wiki-query](skills/wiki-query/SKILL.md) | Answers questions from the wiki without changing files |
+| [wiki-ingest](skills/wiki-ingest/SKILL.md) | Saves a source and extends the related pages |
+| [wiki-update](skills/wiki-update/SKILL.md) | Refines and restructures existing pages |
+| [wiki-lint](skills/wiki-lint/SKILL.md) | Checks the structure and content of the wiki |
+| [wiki-research](skills/wiki-research/SKILL.md) | Finds sources for a question and saves them together with the answer |
 
-## Установка
+The skills, their reference materials, the documents in `docs/`, the changelog and the CLI messages are written in Russian. Only this README is translated.
 
-Нужен Python 3.10+. Запустите из клона этого репозитория, указав путь к существующему каталогу проекта.
+## Installation
+
+Python 3.10+ is required. Run the installer from a clone of this repository and pass the path to an existing project directory.
 
 ```bash
 python3 scripts/install.py /path/to/project --init-wiki
 ```
 
-По умолчанию установка настроена для Codex. Для Claude Code добавьте `--agent claude`, для OpenCode — `--agent opencode`, для DeepSeek Harness — `--agent dsh`. Если в проекте уже есть wiki, уберите `--init-wiki`. Чтобы предварительно посмотреть список изменений, добавьте `--dry-run`.
+By default the installation is set up for Codex. Add `--agent claude` for Claude Code, `--agent opencode` for OpenCode, or `--agent dsh` for DeepSeek Harness. If the project already has a wiki, drop `--init-wiki`. To preview the list of changes first, add `--dry-run`.
 
-Навыки ставятся в `.agents/skills/` проекта. Codex, OpenCode и DeepSeek Harness читают этот каталог сами. Для Claude Code установщик дополнительно создаёт ссылки `.claude/skills/<навык>`. Codex и DeepSeek Harness ищут корень проекта по каталогу `.git`. Если проект не под Git, запускайте агента из его корня. В DeepSeek Harness навык с тем же именем в `.dsh/skills/` проекта заменяет установленный.
+Skills are installed into the project's `.agents/skills/` directory. Codex, OpenCode and DeepSeek Harness read this directory on their own. For Claude Code the installer also creates `.claude/skills/<skill>` links. Codex and DeepSeek Harness locate the project root by its `.git` directory. If the project is not under Git, start the agent from the project root. In DeepSeek Harness, a skill with the same name in the project's `.dsh/skills/` replaces the installed one.
 
-Команда выше ставит текущую версию из ветки `main`. Чтобы поставить стабильный релиз, клонируйте репозиторий на теге релиза и укажите канал `release`:
+The command above installs the current version from the `main` branch. To install a stable release, clone the repository at the release tag and select the `release` channel:
 
 ```bash
 git clone --branch v0.2.0 https://github.com/mesilov/llm-wiki-skill.git
@@ -32,60 +36,60 @@ git clone --branch v0.2.0 https://github.com/mesilov/llm-wiki-skill.git
 python3 llm-wiki-skill/scripts/install.py /path/to/project --init-wiki --channel release
 ```
 
-## Самодиагностика
+## Self-diagnostics
 
-Проверьте окружение из проекта, куда установлен комплект:
+Check the environment from the project where the kit is installed:
 
 ```bash
 bin/wiki/doctor
 ```
 
-На Windows: `bin\wiki\doctor.cmd`. Команда проверяет, что есть Python 3.10+ и хотя бы один рабочий клиент forge: `gh` или `glab`. Сама она не зависит от Python, поэтому сообщит и о его отсутствии. Код выхода: 0 — окружение готово, 1 — есть ошибки. Doctor ничего не записывает, не обращается к сети и не проверяет авторизацию. Работает на Linux, macOS и Windows. Если есть только `python`, а `python3` нет, запускайте команды как `python bin/wiki/<команда>`.
+On Windows: `bin\wiki\doctor.cmd`. The command checks that Python 3.10+ and at least one working forge client, `gh` or `glab`, are available. It does not depend on Python itself, so it also reports a missing Python. Exit code: 0 means the environment is ready, 1 means there are errors. Doctor writes nothing, does not access the network and does not check authentication. It runs on Linux, macOS and Windows. If only `python` is available and `python3` is not, run the commands as `python bin/wiki/<command>`.
 
-## Проверка wiki
+## Checking the wiki
 
-Запустите из проекта, куда установлен комплект.
+Run from the project where the kit is installed.
 
 ```bash
 bin/wiki/lint --dry-run
 ```
 
-CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`), а заголовки журнала нарушают формат: не дата, повтор даты, новые даты не сверху (`W_LOG_HEADING`, `W_LOG_DUPLICATE`, `W_LOG_ORDER`). Frontmatter в `index.md` внутри `knowledge/` и в `log.md` — ошибка (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): формат OKF его запрещает, а корневому `index.md` разрешает. Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
+The CLI checks local links and the wiki structure. It warns when the required pages `knowledge/GLOSSARY.md` and `knowledge/log.md` are missing, when the glossary has duplicate or empty H2 entries (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`), and when log headings break the format: not a date, a repeated date, newer dates not on top (`W_LOG_HEADING`, `W_LOG_DUPLICATE`, `W_LOG_ORDER`). Frontmatter in an `index.md` inside `knowledge/` or in `log.md` is an error (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): the OKF format forbids it there and allows it in the root `index.md`. To check the format of sources, use `bin/wiki/raw-lint` after installing the dependencies from `bin/wiki/requirements.txt`. Checking the content is the job of the `wiki-lint` skill.
 
-## Режим OKF
+## OKF mode
 
-Wiki может вестись в формате [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) 0.3: у страниц знаний есть frontmatter с `type`, `description`, основаниями (`sources`) и полями проверки. Признак режима — `okf_version: "0.3"` в корневом `index.md`. Новая wiki из `--init-wiki` создаётся сразу в этом режиме.
+A wiki can be kept in the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) 0.3: knowledge pages have frontmatter with `type`, `description`, their grounds (`sources`) and verification fields. The mode is switched on by `okf_version: "0.3"` in the root `index.md`. A new wiki created with `--init-wiki` starts in this mode.
 
-| Команда | Что делает |
+| Command | What it does |
 | --- | --- |
-| `bin/wiki/okf-lint` | Проверяет формат OKF валидатором апстрима |
-| `bin/wiki/okf-scan [страницы]` | Показывает ярлык надёжности, доверие, статус и свежесть страниц |
-| `bin/wiki/meta-lint [страницы]` | Перечисляет страницы с пробелами в метаданных |
-| `bin/wiki/migrate` | Показывает план перевода существующей wiki; пишет только с `--write` |
+| `bin/wiki/okf-lint` | Checks the OKF format with the upstream validator |
+| `bin/wiki/okf-scan [pages]` | Shows the reliability label, trust, status and freshness of pages |
+| `bin/wiki/meta-lint [pages]` | Lists pages with gaps in their metadata |
+| `bin/wiki/migrate` | Shows the plan for converting an existing wiki; writes only with `--write` |
 
-`migrate --write` — единственная команда CLI, кроме `update`, которая пишет в корпус. Перед записью она делает backup; если wiki под git и файлы плана закоммичены, backup не нужен — исходные версии хранит git. Этим командам нужен PyYAML из `bin/wiki/requirements.txt`; `lint` работает без него. Пока в корневом `index.md` нет `okf_version`, `okf-lint` проверяет только зарезервированные файлы и предупреждает `W125`. Порядок перевода, проверка и откат — в [руководстве по миграции](docs/migration-0.3.0.md); пошаговый порядок для агента — в [отдельном файле](docs/migration-0.3.0-agent.md). [Формат источников](skills/wiki-query/references/raw.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md)
+`migrate --write` is the only CLI command besides `update` that writes to the corpus. It makes a backup before writing; if the wiki is under git and the files in the plan are committed, no backup is needed, because git keeps the original versions. These commands need PyYAML from `bin/wiki/requirements.txt`; `lint` works without it. Until the root `index.md` has `okf_version`, `okf-lint` checks only the reserved files and warns with `W125`. The conversion procedure, verification and rollback are described in the [migration guide](docs/migration-0.3.0.md); the step-by-step procedure for an agent is in a [separate file](docs/migration-0.3.0-agent.md). [Source format](skills/wiki-query/references/raw.md) · [Glossary and log](skills/wiki-query/references/glossary.md) · [Rules for working with the wiki](skills/wiki-query/references/contract.md)
 
-## Рекомендуемые инструменты
+## Recommended tools
 
-Если в wiki от 10 тысяч документов, попробуйте локальный поиск [qmd](https://github.com/tobi/qmd). На таком объёме агенту уже трудно читать индекс целиком и искать по `grep`. qmd ищет по markdown без внешних сервисов: полнотекстовый поиск, векторный поиск и переранжирование локальными моделями. Вывод `--json` и `--files` удобен агентам. Перед тем как на него опираться, проверьте его на своей wiki и типовых вопросах.
+If the wiki has 10 thousand documents or more, try the local search tool [qmd](https://github.com/tobi/qmd). At that size an agent can no longer comfortably read the whole index and search with `grep`. qmd searches Markdown without external services: full-text search, vector search and reranking with local models. Its `--json` and `--files` output suits agents. Before relying on it, test it on your own wiki and typical questions.
 
-Комплект не ставит qmd и не зависит от него. Индекс qmd хранится вне wiki, в `~/.cache/qmd/`, и не коммитится. Что учесть:
+The kit does not install qmd and does not depend on it. The qmd index is stored outside the wiki, in `~/.cache/qmd/`, and is not committed. Things to keep in mind:
 
-- Нужен Node.js 22+. При первом запуске qmd скачивает модели, около 2,3 ГБ.
-- Лучше всего работает `qmd query`, особенно с явными строками `lex:` и `vec:`. Полнотекстовый `qmd search` не знает русской морфологии и находит только точные словоформы.
-- Индекс не следит за файлами. После правок запустите `qmd update && qmd embed`.
+- Node.js 22+ is required. On first run qmd downloads models, about 2.3 GB.
+- `qmd query` works best, especially with explicit `lex:` and `vec:` lines. The full-text `qmd search` does not handle Russian morphology and finds exact word forms only.
+- The index does not watch files. After edits, run `qmd update && qmd embed`.
 
-## Обновление инструментов
+## Updating the tools
 
 ```bash
 bin/wiki/update --check
 bin/wiki/update
 ```
 
-Первая команда проверяет наличие обновления. Вторая предлагает его установить.
+The first command checks whether an update is available. The second offers to install it.
 
-Updater берёт обновления из канала, выбранного при установке. Канал `main` следует за последним коммитом ветки `main`. Канал `release` следует за последним стабильным релизом на GitHub. Чтобы сменить канал, добавьте `--channel main` или `--channel release`. Новый канал сохраняется для следующих обновлений.
+The updater takes updates from the channel chosen at installation. The `main` channel follows the latest commit of the `main` branch. The `release` channel follows the latest stable release on GitHub. To switch channels, add `--channel main` or `--channel release`. The new channel is saved for subsequent updates.
 
-Updater меняет только навыки и `bin/wiki/`. Файлы в `raw/` и `knowledge/` без вашего согласия не меняются. Если wiki не переведена на OKF 0.3, updater показывает команду миграции. В терминале он предлагает план и мигрирует только после вашего согласия; `--yes` миграцию не запускает. Если вы правили управляемые файлы вручную, updater остановится. С флагом `--force` он заменит их и сохранит прежние версии в `.wiki-kit-backups/`. Список изменений по версиям — в [CHANGELOG](CHANGELOG.md).
+The updater changes only the skills and `bin/wiki/`. Files in `raw/` and `knowledge/` are not changed without your consent. If the wiki has not been converted to OKF 0.3, the updater shows the migration command. In a terminal it offers the plan and migrates only after you agree; `--yes` does not start the migration. If you have edited managed files by hand, the updater stops. With the `--force` flag it replaces them and saves the previous versions in `.wiki-kit-backups/`. The list of changes by version is in the [CHANGELOG](CHANGELOG.md).
 
-Лицензия [MIT](LICENSE). Для сторонних материалов действуют их лицензии.
+[MIT](LICENSE) license. Third-party materials are covered by their own licenses.
