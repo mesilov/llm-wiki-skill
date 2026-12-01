@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 
@@ -6,8 +7,10 @@ from tests.okf.support import BIN, ROOT
 sys.path.insert(0, str(BIN))
 from _core import link_destinations_in_text, resolve_link  # noqa: E402
 
-DOCS = ('README.md', 'CHANGELOG.md', 'docs/migration-0.3.0.md', 'docs/provenance.md', 'docs/validation.md')
+DOCS = ('README.md', 'README.ru.md', 'README.zh-CN.md', 'CHANGELOG.md',
+        'docs/migration-0.3.0.md', 'docs/provenance.md', 'docs/validation.md')
 GUIDE = ROOT / 'docs/migration-0.3.0.md'
+READMES = ('README.md', 'README.ru.md', 'README.zh-CN.md')
 
 
 class DocsTest(unittest.TestCase):
@@ -18,6 +21,24 @@ class DocsTest(unittest.TestCase):
                 reference = resolve_link(ROOT, path, line, destination)
                 with self.subTest(file=name, line=line, destination=destination):
                     self.assertIsNone(reference.finding)
+
+    def test_readme_translations_match(self):
+        # Переводы README расходятся незаметно: сверяем то, что от языка не
+        # зависит, — заголовки, блоки команд и адреса ссылок.
+        def shape(name):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            # Первый абзац после заголовка — переключатель языков, он свой у каждой версии.
+            title, switcher, body = text.split('\n\n', 2)
+            links = sorted(destination for _, destination in link_destinations_in_text(body))
+            return (len(re.findall(r'^## ', body, re.M)), re.findall(r'```.*?```', body, re.S), links), switcher
+
+        reference, _ = shape(READMES[0])
+        for name in READMES:
+            current, switcher = shape(name)
+            with self.subTest(file=name):
+                self.assertEqual(current, reference)
+                for other in READMES:
+                    self.assertEqual(f']({other})' in switcher, other != name)
 
     def test_guide_sections(self):
         text = GUIDE.read_text(encoding='utf-8')
