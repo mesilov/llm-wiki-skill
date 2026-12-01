@@ -159,6 +159,18 @@ class MigrateTest(CorpusTestCase):
         self.assertEqual(self.read('knowledge/log.md'),
                          '# Журнал\n\n## 2026-11-02\n\nБ.\n\n## 2026-11-01\n\nА2.\n\nА1.\n')
 
+    def test_log_with_entries_is_noted_for_processing(self):
+        plan = self.plan()
+        notes = [note for note in plan['notes'] if 'обработайте журнал' in note]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith('knowledge/log.md: '))
+        self.assertEqual([n for n in self.migrate()['notes'] if 'обработайте журнал' in n], notes)
+        self.assertEqual(self.plan()['notes'], [])  # После записи шагов нет: заметка не повторяется.
+
+    def test_log_without_entries_is_not_noted(self):
+        self.write('knowledge/log.md', '# Журнал\n\n[Индекс](index.md)\n')
+        self.assertFalse(any('обработайте журнал' in note for note in self.plan()['notes']))
+
     def test_custom_log_preamble_is_noted(self):
         self.write('knowledge/log.md', '# Журнал\n\nСвой вводный текст.\n\n## 2026-11-01 — A\n\nтекст\n')
         data = self.migrate()
