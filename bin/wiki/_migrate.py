@@ -26,6 +26,8 @@ from _okf import bundle_files
 OKF_VERSION = '0.3'
 COMMAND = 'bin/wiki/migrate'
 GUIDE_URL = 'https://github.com/mesilov/llm-wiki-skill/blob/main/docs/migration-0.3.0.md'
+LOG_NOTE = ('{name}: после записи обработайте журнал — мигратор меняет только заголовки и порядок; '
+            'записи приведите к правилам журнала и уберите технический шум (порядок миграции для агента, шаг 7)')
 BACKUPS = '.wiki-kit-backups'
 ROOT_INDEX_BODY = ['# Wiki', '',
                    '* [Знания](knowledge/index.md) — страницы знаний, глоссарий и журнал.',
@@ -177,6 +179,7 @@ class Planner:
         self.root = root
         self.include_raw = include_raw
         self.plan = Plan()
+        self.logs_with_entries: list[str] = []
 
     def block(self, path: Path, line, code: str, message: str) -> None:
         self.plan.blockers.append(Blocker(relative(self.root, path), line, code, message))
@@ -236,6 +239,9 @@ class Planner:
                     self.raw_unit(path, text, front, mode)
         self.plan.steps.sort(key=lambda step: step.path)
         self.plan.blockers.sort(key=lambda b: (b.path, b.line or 0, b.code))
+        if self.plan.steps:
+            # Мигратор меняет в журнале только заголовки и порядок; содержание записей приводит агент.
+            self.plan.notes.extend(LOG_NOTE.format(name=name) for name in sorted(self.logs_with_entries))
         return self.plan
 
     def frontmatter(self, path: Path, raw: str):
@@ -362,6 +368,8 @@ class Planner:
                 entries.append([lines[i]])
             else:
                 entries[-1].append(lines[i])
+        if entries:
+            self.logs_with_entries.append(relative(self.root, path))
         moved = []
         for entry in entries:
             match = ENTRY_RE.match(bare(entry[0]))
