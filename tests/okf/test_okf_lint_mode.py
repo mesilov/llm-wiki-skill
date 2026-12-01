@@ -248,6 +248,13 @@ class ModeOffTest(CorpusTestCase):
                         # Сигналы размера (issue #17) добавлены после 0.2.0 и от режима не зависят.
                         self.assertIsInstance(new_data.pop('knowledge_words'), int)
                         self.assertIsInstance(new_data.pop('longest_pages'), list)
+                    if command[0] == 'lint':
+                        # Проверка журнала (issue #41) добавлена после 0.2.0: предупреждения в обоих режимах.
+                        log = [f for f in new_data['findings'] if f['code'].startswith('W_LOG_')]
+                        self.assertEqual([(f['code'], f['line']) for f in log],
+                                         [('W_LOG_HEADING', 20), ('W_LOG_HEADING', 24), ('W_LOG_ORDER', 24)])
+                        new_data['findings'] = [f for f in new_data['findings'] if f not in log]
+                        new_data['warnings'] -= len(log)
                     self.assertEqual(new_data, json.loads(old.stdout))
 
 
