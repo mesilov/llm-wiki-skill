@@ -276,21 +276,48 @@ class RawLintOkfTest(CorpusTestCase):
     def test_raw_lint_sources_form_and_type_warning(self):
         self.write('index.md', OKF_INDEX)
         unit = 'raw/2026-11-01-a/README.md'
-        self.write(unit, '---\nsources:\n  - resource: "https://example.org"\nretrieved: "2026-11-01"\n---\n')
+        self.write(unit, '---\nsources:\n  - resource: "https://example.org"\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
         code, data = self.raw()
         self.assertEqual(code, 0, data)
         self.assertEqual([f['code'] for f in data['findings']], ['W_RAW_TYPE'])
-        self.write(unit, '---\ntype: Source\nsources:\n  - resource: "https://example.org"\nretrieved: "2026-11-01"\n---\n')
+        self.write(unit, '---\ntype: Source\nsources:\n  - resource: "https://example.org"\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
         self.assertEqual(self.raw(), (0, self.raw()[1]))
         self.assertEqual(self.raw()[1]['findings'], [])
         for bad in ('sources: []', 'sources:\n  - resource: ""', 'sources:\n  - id: x', 'sources: "x"'):
             with self.subTest(bad=bad):
-                self.write(unit, f'---\ntype: Source\n{bad}\nretrieved: "2026-11-01"\n---\n')
+                self.write(unit, f'---\ntype: Source\n{bad}\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
                 code, data = self.raw()
                 self.assertEqual(code, 1, data)
                 finding = data['findings'][0]
                 self.assertEqual(finding['code'], 'E_RAW_SOURCE')
                 self.assertIn('sources[].resource', finding['message'])
+
+    def test_retrieved_key_in_okf_mode(self):
+        self.write('index.md', OKF_INDEX)
+        unit = 'raw/2026-11-01-a/README.md'
+        head = '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
+        self.write(unit, head + 'x-llmwiki-retrieved: "2026-11-01"\n---\n')
+        self.assertEqual(self.raw(), (0, self.raw()[1]))
+        self.assertEqual(self.raw()[1]['findings'], [])
+        for keys in ('retrieved: "2026-11-01"\n',
+                     'retrieved: "2026-11-01"\nx-llmwiki-retrieved: "2026-11-01"\n'):
+            with self.subTest(keys=keys):
+                self.write(unit, head + keys + '---\n')
+                code, data = self.raw()
+                self.assertEqual(code, 0, data)
+                self.assertEqual([(f['code'], f['severity']) for f in data['findings']],
+                                 [('W_RAW_X_PREFIX', 'warning')])
+                self.assertIn('x-llmwiki-retrieved', data['findings'][0]['message'])
+        for keys, codes in (('x-llmwiki-retrieved: "2026-02-30"\n', ['E_RAW_DATE']),
+                            ('retrieved: "2026-02-30"\n', ['W_RAW_X_PREFIX', 'E_RAW_DATE']),
+                            ('', ['E_RAW_DATE'])):
+            with self.subTest(keys=keys):
+                self.write(unit, head + keys + '---\n')
+                code, data = self.raw()
+                self.assertEqual(code, 1, data)
+                self.assertEqual(sorted(f['code'] for f in data['findings']), sorted(codes))
+                date = next(f for f in data['findings'] if f['code'] == 'E_RAW_DATE')
+                self.assertIn('x-llmwiki-retrieved', date['message'])
 
     def test_sources_form_rejected_without_mode(self):
         self.write('raw/2026-11-01-a/README.md',

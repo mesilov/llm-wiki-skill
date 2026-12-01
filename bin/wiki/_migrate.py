@@ -22,6 +22,7 @@ from uuid import uuid4
 from _core import WikiError, discover_repository, without_code_lines
 from _frontmatter import BOM, FrontmatterError, scan_okf_version, split_frontmatter
 from _okf import bundle_files
+from _raw import RETRIEVED
 
 OKF_VERSION = '0.3'
 COMMAND = 'bin/wiki/migrate'
@@ -321,6 +322,18 @@ class Planner:
             expected['sources'] = [{'resource': data['source']}]
         elif 'source' in data:
             self.plan.notes.append(f'{relative(self.root, path)}: есть и source, и sources; не изменено')
+        if 'retrieved' in data and RETRIEVED in data:
+            self.plan.notes.append(f'{relative(self.root, path)}: есть и retrieved, и {RETRIEVED}; не изменено')
+        elif 'retrieved' in data:
+            stop = end + len(lines) - len(text.lines)  # source → sources мог сдвинуть строки.
+            index = next((i for i in range(1, stop) if re.match(r'^retrieved:', lines[i])), None)
+            if index is None:
+                self.block(path, 1, 'M_RAW_RETRIEVED',
+                           f'retrieved записан нестандартно; переименуйте его в {RETRIEVED} вручную')
+                return
+            lines[index] = text.new(RETRIEVED + bare(lines[index])[len('retrieved'):])
+            changes.append(f'retrieved → {RETRIEVED}')
+            expected[RETRIEVED] = expected.pop('retrieved')
         if 'type' not in data:
             end += len(lines) - len(text.lines)
             lines[end:end] = [text.new('type: Source')]

@@ -8,6 +8,7 @@ from pathlib import Path
 from _core import WikiError, discover_repository, relative_path
 from _frontmatter import scan_okf_version, yaml_loader
 
+RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
 UNIT = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*')
 
 
@@ -93,13 +94,21 @@ def main():
                         + ('; в режиме OKF — sources[].resource' if okf else ''))
             if okf and (not isinstance(metadata.get('type'), str) or not metadata['type'].strip()):
                 finding('W_RAW_TYPE', path, 'Нет type; для единицы raw в режиме OKF — type: Source', 'warning')
-            retrieved = str(metadata.get('retrieved', ''))
+            # Ключ расширения по SPEC OKF §4.1; прежний retrieved читается, в режиме OKF — с предупреждением.
+            if okf and LEGACY_RETRIEVED in metadata:
+                finding('W_RAW_X_PREFIX', path,
+                        (f'Есть и {LEGACY_RETRIEVED}, и {RETRIEVED}; оставьте {RETRIEVED}'
+                         if RETRIEVED in metadata else
+                         f'{LEGACY_RETRIEVED} без префикса x- (сведение I203 okf-lint); переименуйте в '
+                         f'{RETRIEVED}: bin/wiki/migrate --raw'), 'warning')
+            retrieved = str(metadata.get(RETRIEVED, metadata.get(LEGACY_RETRIEVED, '')))
             try:
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', retrieved):
                     raise ValueError()
                 date.fromisoformat(retrieved)
             except ValueError:
-                finding('E_RAW_DATE', path, 'retrieved: реальная дата YYYY-MM-DD')
+                finding('E_RAW_DATE', path, f'{RETRIEVED} (или прежний {LEGACY_RETRIEVED}): '
+                                            'реальная дата YYYY-MM-DD')
         errors = sum(f['severity'] == 'error' for f in findings)
         report = {'checked': checked, 'findings': findings,
                   'summary': {'checked': len(checked), 'errors': errors, 'warnings': len(findings) - errors}}

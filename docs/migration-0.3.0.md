@@ -108,7 +108,8 @@ type: Page
 
 **Единицы raw — только с флагом `--raw`.** Меняется только frontmatter,
 материал остаётся прежним. `source` переносится в `sources[].resource`,
-добавляется `type: Source`, `retrieved` сохраняется.
+добавляется `type: Source`, `retrieved` переименовывается в
+`x-llmwiki-retrieved` — ключ расширения по SPEC OKF §4.1.
 
 До:
 
@@ -122,12 +123,14 @@ retrieved: "2026-11-01"
 ```yaml
 sources:
   - resource: "https://example.org/a"
-retrieved: "2026-11-01"
+x-llmwiki-retrieved: "2026-11-01"
 type: Source
 ```
 
 Без `--raw` старые единицы остаются в прежней форме. `raw-lint` принимает
-обе формы, в режиме OKF он предупреждает `W_RAW_TYPE` об отсутствии `type`.
+обе формы, в режиме OKF он предупреждает `W_RAW_TYPE` об отсутствии `type` и
+`W_RAW_X_PREFIX` о прежнем ключе `retrieved`. Если в единице есть оба ключа,
+мигратор её не меняет и оставляет заметку: выберите верную дату вручную.
 
 Мигратор не пишет `generated`, `verified` и `stale_after`: кто и когда проверял
 старые страницы, неизвестно.
@@ -163,6 +166,7 @@ bin/wiki/migrate
 | `M_LOG_FENCE` | блок кода в журнале не закрыт до конца файла |
 | `M_OKF_VERSION` | в корневом `index.md` есть `okf_version`, но пустой или не одной строкой вида `okf_version: "0.3"` |
 | `M_RAW_SOURCE` | многострочный `source` в единице raw (только с `--raw`) |
+| `M_RAW_RETRIEVED` | `retrieved` в единице raw записан не строкой `retrieved: …` (только с `--raw`) |
 | `M_ENCODING` | файл `.md` не в UTF-8 |
 | `M_SYMLINK` | `.md` — символическая ссылка |
 | `M_FRONTMATTER_LAYOUT` | frontmatter записан с отступом или во flow-стиле; поля нельзя дописать строкой |

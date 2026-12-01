@@ -277,13 +277,43 @@ class MigrateTest(CorpusTestCase):
         data = self.migrate('--raw')
         unit = self.read('raw/2026-11-01-source/README.md')
         self.assertIn('raw/2026-11-01-source/README.md', {step['path'] for step in data['steps']})
-        self.assertEqual(unit, '---\nsources:\n  - resource: "https://example.org/a"\nretrieved: "2026-11-01"\n'
-                               'type: Source\n---\n' + body)
+        self.assertEqual(unit, '---\nsources:\n  - resource: "https://example.org/a"\n'
+                               'x-llmwiki-retrieved: "2026-11-01"\ntype: Source\n---\n' + body)
         import yaml
         meta = yaml.safe_load(unit.split('---\n')[1])
         self.assertEqual(meta['sources'][0]['resource'], 'https://example.org/a')
         self.assertNotIn('source', meta)
+        self.assertNotIn('retrieved', meta)
+        step = next(s for s in data['steps'] if s['path'] == 'raw/2026-11-01-source/README.md')
+        self.assertIn('retrieved → x-llmwiki-retrieved', step['changes'])
         self.assertEqual(self.migrate('--raw')['steps'], [])
+
+    def test_raw_retrieved_renamed_in_okf_unit(self):
+        name = 'raw/2026-11-03-okf/README.md'
+        head = '---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
+        self.write(name, head + 'retrieved: 2026-11-03 # дата получения\n---\n# B\n')
+        data = self.migrate('--raw')
+        self.assertEqual([s['changes'] for s in data['steps'] if s['path'] == name],
+                         [['retrieved → x-llmwiki-retrieved']])
+        self.assertEqual(self.read(name), head + 'x-llmwiki-retrieved: 2026-11-03 # дата получения\n---\n# B\n')
+        self.assertEqual(self.migrate('--raw')['steps'], [])
+
+    def test_raw_both_retrieved_keys_left_alone(self):
+        name = 'raw/2026-11-03-both/README.md'
+        text = ('---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
+                'retrieved: "2026-11-03"\nx-llmwiki-retrieved: "2026-11-04"\n---\n# B\n')
+        self.write(name, text)
+        data = self.migrate('--raw')
+        self.assertNotIn(name, {s['path'] for s in data['steps']})
+        self.assertTrue(any(note.startswith(name) and 'x-llmwiki-retrieved' in note for note in data['notes']))
+        self.assertEqual(self.read(name), text)
+
+    def test_raw_retrieved_in_nonstandard_layout_is_blocker(self):
+        name = 'raw/2026-11-03-quoted/README.md'
+        self.write(name, '---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
+                         '"retrieved": "2026-11-03"\n---\n# B\n')
+        blockers = self.plan('--raw', code=1)['blockers']
+        self.assertEqual([(b['code'], b['path']) for b in blockers], [('M_RAW_RETRIEVED', name)])
 
     def test_raw_multiline_source_is_blocker(self):
         self.write('raw/2026-11-02-note/README.md', '---\nsource: >\n  Интервью\n  с владельцем\n'

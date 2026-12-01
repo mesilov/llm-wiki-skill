@@ -26,8 +26,10 @@
 профиль конфигурации, CLI-проверки решений и порядка глоссария, `lint --fix`.
 В 0.2.0 raw использовал минимальный envelope вместо формата OKF донора.
 В 0.3.0 это решение пересмотрено: в режиме OKF единица raw получает
-`type: Source` и `sources[].resource`, `retrieved` остаётся ключом расширения
-(раздел 8.3 [проекта](superpowers/specs/2026-11-22-okf-support-design.md)).
+`type: Source` и `sources[].resource`, а дата получения остаётся ключом
+расширения (раздел 8.3 [проекта](superpowers/specs/2026-11-22-okf-support-design.md)).
+По SPEC §4.1 этот ключ называется `x-llmwiki-retrieved`, прежний `retrieved`
+читается и переводится `migrate --raw` (issue #49).
 Минимальная форма с `source` по-прежнему принимается. Updater получил
 безопасное неинтерактивное подтверждение `--yes` и защиту локальных удалений.
 `bin/wiki/doctor` и `doctor.cmd` написаны заново, а не перенесены из forge
