@@ -73,12 +73,15 @@ class SkillRulesTest(unittest.TestCase):
     def test_stale_after_of_replaced_claim(self):
         self.assertIn('новый срок не придумывай', self.contract)
 
+    def test_extension_keys_rule(self):
+        self.assertIn('`x-llmwiki-<имя>` (SPEC OKF §4.1)', self.contract)
+
     def test_log_entry_placement(self):
         self.assertIn('под вводным текстом', read(REFS / 'glossary.md'))
 
     def test_raw_envelope_okf_form(self):
         raw = read(REFS / 'raw.md')
-        for text in ('type: Source', 'sources:', '- resource:', 'retrieved:', 'W_RAW_TYPE'):
+        for text in ('type: Source', 'sources:', '- resource:', 'x-llmwiki-retrieved:', 'W_RAW_TYPE', 'W_RAW_X_PREFIX', 'x-llmwiki-<имя>'):
             self.assertIn(text, raw)
 
     def test_log_example_lives_in_rules(self):

@@ -116,6 +116,23 @@ class MinimalTest(unittest.TestCase):
         self.assertIn('E_RAW_DATE', result.stdout)
 
     @requires_yaml
+    def test_extension_retrieved_key_without_okf_mode(self):
+        unit = self.root / 'raw/2026-11-11-note'
+        unit.mkdir()
+        readme = unit / 'README.md'
+        readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-11-11"\n---\n# Note\n')
+        result = self.run_cli('raw-lint', '--json')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)['findings'], [])
+        # Без режима OKF прежний ключ принимается молча: поведение 0.2.0 не меняется.
+        readme.write_text('---\nsource: "Interview"\nretrieved: "2026-11-11"\n---\n# Note\n')
+        self.assertEqual(json.loads(self.run_cli('raw-lint', '--json').stdout)['findings'], [])
+        readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-02-30"\n---\n# Note\n')
+        result = self.run_cli('raw-lint', '--json')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual([f['code'] for f in json.loads(result.stdout)['findings']], ['E_RAW_DATE'])
+
+    @requires_yaml
     def test_raw_does_not_execute_yaml(self):
         unit = self.root / 'raw/2026-11-11-note'
         unit.mkdir()
