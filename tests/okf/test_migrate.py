@@ -142,13 +142,22 @@ class MigrateTest(CorpusTestCase):
         self.assertIn('## 2026-11-01\n\n**Первая запись**\n\n- Что изменилось: тема.\n', log)
         self.assertTrue(log.index('[Индекс](index.md)') < log.index('## 2026-11-05'))
 
-    def test_log_same_date_entries_keep_order(self):
+    def test_log_same_date_sections_are_merged_newest_first(self):
         self.write('knowledge/log.md', '# Журнал\n\n## 2026-11-01 — A\n\nтекст A\n\n## 2026-11-02: B\n\n'
                                        'текст B\n\n## 2026-11-01 - C\n\nтекст C\n')
+        data = self.migrate()
+        self.assertEqual(self.read('knowledge/log.md'),
+                         '# Журнал\n\n## 2026-11-02\n\n**B**\n\nтекст B\n\n'
+                         '## 2026-11-01\n\n**C**\n\nтекст C\n\n**A**\n\nтекст A\n')
+        changes = [c for step in data['steps'] if step['path'] == 'knowledge/log.md' for c in step['changes']]
+        self.assertIn('разделы одной даты объединены: 2026-11-01', changes)
+
+    def test_log_already_newest_first_keeps_order_inside_date(self):
+        self.write('knowledge/log.md', '# Журнал\n\n## 2026-11-02\n\nБ.\n\n## 2026-11-01\n\nА2.\n\n'
+                                       '## 2026-11-01\n\nА1.\n')
         self.migrate()
-        log = self.read('knowledge/log.md')
-        self.assertEqual([line for line in log.splitlines() if line.startswith(('## ', '**'))],
-                         ['## 2026-11-02', '**B**', '## 2026-11-01', '**A**', '## 2026-11-01', '**C**'])
+        self.assertEqual(self.read('knowledge/log.md'),
+                         '# Журнал\n\n## 2026-11-02\n\nБ.\n\n## 2026-11-01\n\nА2.\n\nА1.\n')
 
     def test_custom_log_preamble_is_noted(self):
         self.write('knowledge/log.md', '# Журнал\n\nСвой вводный текст.\n\n## 2026-11-01 — A\n\nтекст\n')

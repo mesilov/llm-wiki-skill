@@ -50,7 +50,7 @@ bin/wiki/doctor
 bin/wiki/lint --dry-run
 ```
 
-CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`). Frontmatter в `index.md` внутри `knowledge/` и в `log.md` — ошибка (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): формат OKF его запрещает, а корневому `index.md` разрешает. Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
+CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`), а заголовки журнала нарушают формат: не дата, повтор даты, новые даты не сверху (`W_LOG_HEADING`, `W_LOG_DUPLICATE`, `W_LOG_ORDER`). Frontmatter в `index.md` внутри `knowledge/` и в `log.md` — ошибка (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): формат OKF его запрещает, а корневому `index.md` разрешает. Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
 
 ## Режим OKF
 

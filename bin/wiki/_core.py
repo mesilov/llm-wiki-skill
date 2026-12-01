@@ -13,6 +13,8 @@ import unicodedata
 
 from dataclasses import dataclass
 
+from datetime import date
+
 from pathlib import Path
 
 from urllib.parse import unquote, urlsplit
@@ -494,6 +496,59 @@ def glossary_findings(root: Path, path: Path) -> list[Finding]:
     return findings
 
 
+LOG_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def log_date(value: str) -> str | None:
+    """Календарная дата YYYY-MM-DD в начале строки или None."""
+    match = LOG_DATE_RE.match(value)
+    if not match:
+        return None
+    try:
+        date.fromisoformat(match.group())
+    except ValueError:
+        return None
+    return match.group()
+
+
+def log_findings(root: Path, path: Path) -> list[Finding]:
+    """Заголовки журнала: формат `## YYYY-MM-DD`, одна дата — один раздел, новые даты сверху.
+
+    Правило одно для обоих режимов. Блоки кода и frontmatter заголовками не считаются."""
+    if not is_within(path.resolve(), root.resolve()):
+        return []  # E_FILE_ESCAPE выдаёт общая проверка.
+    lines = path.read_text(encoding="utf-8").splitlines()
+    skipped = frontmatter_length(lines)
+    masked = [""] * skipped + without_code_lines("\n".join(lines[skipped:]), preserve_inline=True)
+    findings = []
+    seen: dict[str, int] = {}
+    dated: list[tuple[int, str]] = []
+    for number, line in enumerate(masked, start=1):
+        match = GLOSSARY_HEADING_RE.match(line)
+        if not match:
+            continue
+        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", match.group(1) or "").strip()
+        day = log_date(title)
+        if day:
+            dated.append((number, day))
+        if day != title:
+            findings.append(Finding("warning", "W_LOG_HEADING", path,
+                                    f"заголовок журнала должен быть датой `## YYYY-MM-DD`: «{title}»", number))
+        elif day in seen:
+            findings.append(Finding("warning", "W_LOG_DUPLICATE", path,
+                                    f"повтор раздела даты {day} из строки {seen[day]}", number))
+        else:
+            seen[day] = number
+    misplaced = [(number, day, previous) for (_, previous), (number, day) in zip(dated, dated[1:])
+                 if day > previous]
+    if misplaced:
+        number, day, previous = misplaced[0]
+        findings.append(Finding("warning", "W_LOG_ORDER", path,
+                                f"новые даты должны идти сверху: {day} стоит ниже {previous}; "
+                                f"таких мест в журнале: {len(misplaced)}", number))
+    return findings
+
+
 LONGEST_PAGES = 5
 
 
@@ -545,6 +600,8 @@ def lint_findings(root: Path, *, okf: bool = False) -> list[Finding]:
             findings.append(Finding('warning', code, path, f'Нет обязательной страницы knowledge/{name}'))
         elif name == 'GLOSSARY.md':
             findings.extend(glossary_findings(root, path))
+        else:
+            findings.extend(log_findings(root, path))
     findings.extend(Finding('warning', 'W_ORPHAN', p, 'Нет входящих ссылок') for p in orphan_pages(root, okf=okf))
     return sorted(findings, key=lambda f: f.sort_key(root))
 
