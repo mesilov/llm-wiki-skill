@@ -333,7 +333,8 @@ def migration_dialog(root: Path) -> None:
         print('Миграция не выполнена; wiki без изменений.')
         return
     backup = apply_migration(root, plan)
-    print(f'Wiki переведена на OKF 0.3. Backup: {backup.relative_to(root)}. '
+    kept = f'Backup: {backup.relative_to(root)}' if backup else 'Backup не создан: исходные версии — в git'
+    print(f'Wiki переведена на OKF 0.3. {kept}. '
           'Проверка: bin/wiki/lint и bin/wiki/okf-lint.')
 
 

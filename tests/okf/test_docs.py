@@ -35,7 +35,8 @@ class DocsTest(unittest.TestCase):
 
     def test_changelog_mentions_upgrade_to_0_3_0(self):
         # Записи 0.3.0 живут в Unreleased до выпуска, затем в разделе версии
-        # (0.3.0-rc-N, 0.3.0). Ищем первый из них, где есть содержимое.
+        # (0.3.0-rc-N, 0.3.0). После rc в Unreleased появляются новые записи,
+        # поэтому ищем по всем этим разделам вместе.
         text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
         sections = {}
         for chunk in text.split('\n## ')[1:]:
@@ -43,7 +44,7 @@ class DocsTest(unittest.TestCase):
             sections.setdefault(heading.split(' ', 1)[0], body)
         candidates = [body for name, body in sections.items()
                       if name == 'Unreleased' or name.startswith('0.3.0')]
-        section = next((body for body in candidates if body.strip()), '')
+        section = '\n'.join(candidates)
         for part in ('OKF 0.3', 'bin/wiki/migrate', 'migration-0.3.0.md', 'следующего запуска'):
             self.assertIn(part, section)
 

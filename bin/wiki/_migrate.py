@@ -1,15 +1,18 @@
-"""Phase 1 of the move to OKF 0.3: a plan by default, a backed-up write on request.
+"""Phase 1 of the move to OKF 0.3: a plan by default, a recoverable write on request.
 
 The migrator edits text line by line and never re-serializes YAML. It does not
 write generated, verified or stale_after: who checked old pages, and when, is
-unknown. Places it cannot fix mechanically block the whole write.
+unknown. Places it cannot fix mechanically block the whole write. Before a
+write the originals are copied to a backup, unless git already holds them.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import stat
+import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
@@ -432,7 +435,37 @@ def plan_migration(root: Path, *, include_raw: bool = False) -> Plan:
     return Planner(root, include_raw).run()
 
 
-def apply_migration(root: Path, plan: Plan) -> Path:
+def run_git(root: Path, *args: str) -> str | None:
+    """Output of a read-only git command in `root`; None if git or the repository is unavailable."""
+    try:
+        done = subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, check=False,
+                              env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'})
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def git_restore_point(root: Path, plan: Plan) -> dict | None:
+    """The commit that already holds every file the plan modifies, or None.
+
+    None means git cannot restore the originals: no repository, no commit, or a
+    file of the plan is untracked, ignored or has uncommitted changes."""
+    if (run_git(root, 'rev-parse', '--is-inside-work-tree') or '').strip() != 'true':
+        return None
+    commit = (run_git(root, 'rev-parse', '--short', 'HEAD') or '').strip()
+    if not commit:
+        return None
+    existing = [name for name, original in plan.originals.items() if original is not None]
+    if existing:
+        status = run_git(root, 'status', '--porcelain', '--ignored', '--', *existing)
+        if status is None or status.strip():
+            return None
+    branch = (run_git(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') or '').strip()
+    return {'branch': branch or None, 'commit': commit}
+
+
+def apply_migration(root: Path, plan: Plan) -> Path | None:
+    """Write the plan. Returns the backup directory, or None when git holds the originals."""
     from _kit import check_destination
     from _update import atomic_write
 
@@ -448,20 +481,22 @@ def apply_migration(root: Path, plan: Plan) -> Path:
         if originals[name] != plan.originals.get(name):
             raise ValueError(f'Файл изменился после составления плана: {name}; '
                              'запустите миграцию заново')
-    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    backup = root / BACKUPS / f'migrate-{stamp}-{uuid4().hex[:8]}'
-    check_destination(backup, root)
-    (backup / 'files').mkdir(parents=True)
-    for name, original in originals.items():
-        if original is not None:
-            target = backup / 'files' / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(original[0])
-            target.chmod(original[1])
-    meta = {'okf_version': OKF_VERSION, 'created': sorted(n for n, o in originals.items() if o is None),
-            'modified': sorted(n for n, o in originals.items() if o is not None)}
-    (backup / 'migration.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n',
-                                           encoding='utf-8')
+    backup = None
+    if git_restore_point(root, plan) is None:
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+        backup = root / BACKUPS / f'migrate-{stamp}-{uuid4().hex[:8]}'
+        check_destination(backup, root)
+        (backup / 'files').mkdir(parents=True)
+        for name, original in originals.items():
+            if original is not None:
+                target = backup / 'files' / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(original[0])
+                target.chmod(original[1])
+        meta = {'okf_version': OKF_VERSION, 'created': sorted(n for n, o in originals.items() if o is None),
+                'modified': sorted(n for n, o in originals.items() if o is not None)}
+        (backup / 'migration.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n',
+                                               encoding='utf-8')
     completed = []
     try:
         for name, desired in plan.contents.items():
@@ -482,7 +517,8 @@ def apply_migration(root: Path, plan: Plan) -> Path:
                     atomic_write(root / name, *original)
             except OSError:
                 pass
-        raise ValueError(f'Миграция не выполнена: {error}; backup: {backup}') from error
+        kept = f'backup: {backup}' if backup else 'исходные версии — в git'
+        raise ValueError(f'Миграция не выполнена: {error}; {kept}') from error
     return backup
 
 
@@ -500,12 +536,23 @@ def render_plan(root: Path, plan: Plan) -> list[str]:
     return lines
 
 
+def render_restore(git: dict | None, *, in_repository: bool) -> str:
+    if git:
+        place = f'ветка {git["branch"]}' if git['branch'] else 'HEAD без ветки'
+        return (f'Wiki под git ({place}, коммит {git["commit"]}): backup не создаётся, откат — средствами git. '
+                'Ведите миграцию в отдельной ветке.')
+    if in_repository:
+        return ('Wiki под git, но часть файлов плана не закоммичена: перед записью будет создан backup. '
+                'Чтобы обойтись без него, закоммитьте их.')
+    return f'Перед записью будет создан backup в {BACKUPS}/.'
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description='Фаза 1 перевода wiki на OKF 0.3. Без --write только показывает план.')
     parser.add_argument('--project', type=Path, help='корень корпуса с raw/ и knowledge/')
     parser.add_argument('--raw', action='store_true', help='также frontmatter единиц raw (материал не меняется)')
-    parser.add_argument('--write', action='store_true', help='записать изменения; перед записью делается backup')
+    parser.add_argument('--write', action='store_true', help='записать изменения; backup делается, если исходные версии не хранит git')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
     try:
@@ -517,23 +564,29 @@ def main() -> int:
         plan = plan_migration(root, include_raw=args.raw)
         result = {'okf_version': scan_okf_version(root), 'steps': [asdict(s) for s in plan.steps],
                   'blockers': [asdict(b) for b in plan.blockers], 'notes': plan.notes,
-                  'written': False, 'backup': None, 'phase2_pages': None}
+                  'written': False, 'backup': None, 'git': None, 'phase2_pages': None}
         lines = render_plan(root, plan)
         code = 1 if plan.blockers else 0
         if not plan.steps and not plan.blockers:
             lines = [f'Изменений нет: фаза 1 перевода на OKF {OKF_VERSION} уже выполнена.'] + lines[1:]
         if args.write and plan.steps and not plan.blockers:
             from _meta import meta_report
+            git = git_restore_point(root, plan)
             backup = apply_migration(root, plan)
             pages = meta_report(root)['summary']['pages_with_findings']
-            result.update(written=True, backup=backup.relative_to(root).as_posix(), phase2_pages=pages,
-                          okf_version=scan_okf_version(root))
-            lines += [f'Записано файлов: {len(plan.steps)}. Backup: {result["backup"]}',
+            result.update(written=True, backup=backup.relative_to(root).as_posix() if backup else None,
+                          git=None if backup else git, phase2_pages=pages, okf_version=scan_okf_version(root))
+            kept = (f'Backup: {result["backup"]}' if backup
+                    else f'Backup не создан: исходные версии — в git, коммит {git["commit"]}')
+            lines += [f'Записано файлов: {len(plan.steps)}. {kept}',
                       'Проверка: bin/wiki/lint и bin/wiki/okf-lint.',
                       f'Фаза 2: страниц с пробелами в метаданных — {pages}; список: bin/wiki/meta-lint.']
         elif args.write and plan.blockers:
             lines.append('Запись отменена: сначала исправьте неисправимые места.')
         elif plan.steps:
+            result['git'] = git_restore_point(root, plan)
+            lines.append(render_restore(result['git'], in_repository=run_git(
+                root, 'rev-parse', '--is-inside-work-tree') is not None))
             lines.append(f'Ничего не записано. Запись: {COMMAND} --write'
                          + (' --raw' if args.raw else '') + f'. Руководство: {GUIDE_URL}')
         lines.append(f'Итог: файлов к изменению {len(plan.steps)}, неисправимых мест {len(plan.blockers)}, '
