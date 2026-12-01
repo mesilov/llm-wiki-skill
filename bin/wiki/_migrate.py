@@ -373,9 +373,27 @@ class Planner:
                 moved.append(heading_date)
         if moved:
             changes.append('название записи перенесено в текст: ' + ', '.join(moved))
-        ordered = sorted(entries, key=lambda e: e[0][3:13], reverse=True)
-        if [e[0] for e in ordered] != [e[0] for e in entries]:
+        dates = [e[0][3:13] for e in entries]
+        if dates != sorted(dates, reverse=True):
+            # Журнал вели дописыванием в конец: поздняя запись новее, в том числе внутри одной даты.
+            entries = sorted(reversed(entries), key=lambda e: e[0][3:13], reverse=True)
             changes.append('новые даты сверху')
+        ordered, merged = [], []
+        for entry in entries:
+            if ordered and ordered[-1][0][3:13] == entry[0][3:13]:
+                section = ordered[-1]
+                while section and not section[-1].strip():
+                    section.pop()
+                body = entry[1:]
+                while body and not body[0].strip():
+                    body.pop(0)
+                section.extend([text.new('')] + body)
+                if entry[0][3:13] not in merged:
+                    merged.append(entry[0][3:13])
+            else:
+                ordered.append(list(entry))
+        if merged:
+            changes.append('разделы одной даты объединены: ' + ', '.join(merged))
         if not changes:
             return
         result = list(preamble)
